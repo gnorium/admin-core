@@ -79,11 +79,14 @@
       public let label: String
       /// CSS class used by hydration to find the button.
       public let cssClass: String
+      /// Route action segment posted to `\(baseURL)/\(id)/\(action)` (e.g. `"suspend"`, `"ban"`).
+      public let action: String
 
       /// Creates a bulk action.
-      public init(label: String, cssClass: String) {
+      public init(label: String, cssClass: String, action: String) {
         self.label = label
         self.cssClass = cssClass
+        self.action = action
       }
     }
 
@@ -94,8 +97,8 @@
       baseURL: String = "/admin-console/users",
       showMFAColumn: Bool = true,
       bulkActions: [BulkAction] = [
-        BulkAction(label: "Suspend", cssClass: "bulk-suspend-btn"),
-        BulkAction(label: "Ban", cssClass: "bulk-ban-btn"),
+        BulkAction(label: "Suspend", cssClass: "bulk-suspend-btn", action: "suspend"),
+        BulkAction(label: "Ban", cssClass: "bulk-ban-btn", action: "ban"),
       ]
     ) {
       self.title = title
@@ -185,7 +188,8 @@
                 weight: .subtle,
                 size: .medium,
                 disabled: true,
-                class: action.cssClass
+                class: action.cssClass,
+                data: [("action", action.action), ("label", action.label)]
               )
             }
           }
@@ -196,11 +200,13 @@
         } footer: {
           // Pagination
           if totalPages > 1 {
-            div {
-              span { "Page \(currentPage) of \(totalPages)" }
-                .class("users-pagination-label")
-            }
-            .class("users-pagination")
+            PaginationView(
+              currentPage: currentPage,
+              totalPages: totalPages,
+              previousUrl: currentPage > 1 ? "\(config.baseURL)?page=\(currentPage - 1)" : nil,
+              nextUrl: currentPage < totalPages ? "\(config.baseURL)?page=\(currentPage + 1)" : nil,
+              class: "users-pagination"
+            )
           }
         } emptyState: {
           div { "No users found" }
@@ -210,6 +216,7 @@
         }
       }
       .class("users-view")
+      .data("base-url", config.baseURL)
       .style {
         selector("&") {
           display(.flex)
@@ -346,50 +353,100 @@
     }
 
     public func hydrate() {
-      guard let usersTable = document.querySelector(".users-table") else { return }
+      guard let root = document.querySelector(".users-view"),
+        let usersTable = root.querySelector(".users-table")
+      else { return }
 
-      // Get base URL from current path
-      let path = window.location.pathname
-      if stringContains(path, "/users") {
-        let parts = stringSplit(path, separator: "/users")
-        if let basePart = parts.first {
-          baseURL = basePart + "/users"
+      if let configuredBase = root.getAttribute(data("base-url")), !stringIsEmpty(configuredBase) {
+        baseURL = configuredBase
+      }
+
+      // Find all bulk action buttons and bind click handlers
+      let buttons = root.querySelectorAll(".users-actions button")
+      actionButtons = buttons
+      for button in buttons {
+        let action = button.getAttribute(data("action")) ?? ""
+        let label = button.getAttribute(data("label")) ?? action
+        guard !stringIsEmpty(action) else { continue }
+        _ = button.addEventListener(.click) { [self] (_: Event) in
+          self.handleBulkAction(action: action, label: label)
         }
       }
 
-      // Find all bulk action buttons
-      let buttons = document.querySelectorAll(".users-actions button")
-      actionButtons = buttons
-
       // Listen for selection changes from TableView
-      _ = usersTable.addEventListener("table-selection-change") { (event: Event) in
+      _ = usersTable.addEventListener("table-selection-change") { [self] (_: Event) in
         self.updateButtonStates()
       }
 
       // Make table rows clickable
       let rows = usersTable.querySelectorAll(".table-row")
       for row in rows {
-        _ = row.addEventListener(.click) { (event: Event) in
+        _ = row.addEventListener(.click) { [self] (event: Event) in
           if let target = event.target {
-            let typeAttr = target.getAttribute(HTMLAttributeName.type) ?? ""
-            if stringEquals(typeAttr, "checkbox") {
+            let tag = target.tagName
+            if stringEquals(tag, "INPUT") || stringEquals(tag, "LABEL") {
               return
             }
           }
-          if let rowID = row.getAttribute(data("row-id")) {
-            window.location.href = "\(self.baseURL)/\(rowID)"
+          if let rowID = row.getAttribute(data("row-id")), !stringIsEmpty(rowID) {
+            window.location.href = "\(self.baseURL)/\(encodeURIComponent(rowID))"
           }
         }
       }
     }
 
-    private func updateButtonStates() {
+    private func selectedUserIDs() -> [String] {
       let checkboxes = document.querySelectorAll("[name='row-selection']")
-      let selectedCount = checkboxes.filter { ($0 as? HTML.HTMLInputElement)?.checked ?? false }.count
-      let hasSelection = selectedCount > 0
+      return checkboxes.compactMap { checkbox in
+        guard (checkbox as? HTML.HTMLInputElement)?.checked == true,
+          let value = (checkbox as? HTML.HTMLInputElement)?.value,
+          !stringIsEmpty(value)
+        else { return nil }
+        return value
+      }
+    }
 
+    private func handleBulkAction(action: String, label: String) {
+      let ids = selectedUserIDs()
+      guard !ids.isEmpty else { return }
+      let count = ids.count
+      let prompt =
+        count == 1
+        ? "\(label) 1 selected user?"
+        : "\(label) \(count) selected users?"
+      guard window.confirm(prompt) else { return }
+      runBulkAction(ids: ids, index: 0, action: action, label: label)
+    }
+
+    private func runBulkAction(ids: [String], index: Int, action: String, label: String) {
+      guard index < ids.count else {
+        window.location.reload()
+        return
+      }
+      let url = "\(baseURL)/\(encodeURIComponent(ids[index]))/\(encodeURIComponent(action))"
+      window.fetch(url, RequestInit(method: "POST")) { [self] response in
+        if response.ok {
+          self.runBulkAction(ids: ids, index: index + 1, action: action, label: label)
+        } else {
+          window.alert("\(label) failed (HTTP \(response.status)).")
+        }
+      }
+    }
+
+    private func updateButtonStates() {
+      let hasSelection = !selectedUserIDs().isEmpty
       for button in actionButtons {
-        (button as? HTML.HTMLButtonElement)?.disabled = !hasSelection
+        Self.setDisabled(button, !hasSelection)
+      }
+    }
+
+    private static func setDisabled(_ button: DOM.Element, _ disabled: Bool) {
+      if disabled {
+        _ = button.setAttribute("disabled", "disabled")
+        _ = button.setAttribute("aria-disabled", "true")
+      } else {
+        button.removeAttribute("disabled")
+        button.removeAttribute("aria-disabled")
       }
     }
   }

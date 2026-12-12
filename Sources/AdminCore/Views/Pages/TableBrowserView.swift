@@ -136,8 +136,6 @@
               )
             }
             .class("table-action-toolbar")
-            .data("table", tableName)
-            .data("base-url", config.baseURL)
             .data("primary-key", config.primaryKey)
           }
         } emptyState: {
@@ -185,6 +183,8 @@
         }
       }
       .class("table-browser-view")
+      .data("table", tableName)
+      .data("base-url", config.baseURL)
       .style {
         selector("&") {
           display(.flex)
@@ -280,12 +280,19 @@
     }
 
     private func hydrate() {
-      guard let tableView = document.querySelector(".table-browser-data") else { return }
+      guard let root = document.querySelector(".table-browser-view"),
+        let tableView = root.querySelector(".table-browser-data")
+      else { return }
 
-      // Get config from toolbar data attributes
-      if let toolbar = document.querySelector(".table-action-toolbar") {
-        tableName = toolbar.getAttribute(data("table")) ?? ""
-        baseURL = toolbar.getAttribute(data("base-url")) ?? ""
+      // Read routing config unconditionally from .table-browser-view so read-only
+      // tables (editable: false) never fall back to empty baseURL/tableName.
+      tableName = root.getAttribute(data("table")) ?? ""
+      baseURL = root.getAttribute(data("base-url")) ?? ""
+      if stringIsEmpty(tableName) || stringIsEmpty(baseURL),
+        let toolbar = root.querySelector(".table-action-toolbar")
+      {
+        if stringIsEmpty(tableName) { tableName = toolbar.getAttribute(data("table")) ?? "" }
+        if stringIsEmpty(baseURL) { baseURL = toolbar.getAttribute(data("base-url")) ?? "" }
       }
 
       selectionCountEl = document.querySelector(".selection-count")
@@ -295,7 +302,7 @@
       // Listen for selection changes from TableView
       _ = tableView.addEventListener("table-selection-change") { [self] (event: Event) in
         let detail = event.detail
-        if detail.isEmpty {
+        if stringIsEmpty(detail) {
           self.selectedRowIDs = []
         } else {
           self.selectedRowIDs = stringSplit(detail, separator: ",")
@@ -306,10 +313,13 @@
       // Edit button
       if let editBtn = editButton {
         _ = editBtn.addEventListener(.click) { [self] (event: Event) in
-          guard self.selectedRowIDs.count == 1, let rowID = self.selectedRowIDs.first else {
+          guard self.selectedRowIDs.count == 1, let rowID = self.selectedRowIDs.first,
+            !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName)
+          else {
             return
           }
-          window.location.href = "\(self.baseURL)/\(self.tableName)/\(rowID)/edit"
+          window.location.href =
+            "\(self.baseURL)/\(encodeURIComponent(self.tableName))/\(encodeURIComponent(rowID))/edit"
         }
       }
 
@@ -347,8 +357,11 @@
               return
             }
           }
-          if let rowID = row.getAttribute("data-row-id") {
-            window.location.href = "\(self.baseURL)/\(self.tableName)/\(rowID)"
+          if let rowID = row.getAttribute("data-row-id"),
+            !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(rowID)
+          {
+            window.location.href =
+              "\(self.baseURL)/\(encodeURIComponent(self.tableName))/\(encodeURIComponent(rowID))"
           }
         }
       }

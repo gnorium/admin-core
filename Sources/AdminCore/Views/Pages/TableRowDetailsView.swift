@@ -222,12 +222,24 @@
     private func bindEvents() {
       if let deleteBtn = container.querySelector(".btn-delete-row") {
         _ = deleteBtn.addEventListener(.click) { [self] (event: Event) in
+          guard !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(self.rowID) else {
+            return
+          }
           if window.confirm("Are you sure you want to delete this row?") {
             // A POST, never a link: a GET that deletes can be triggered from
             // another site, which the sign-in cookie (SameSite=Lax) follows.
-            let tableURL = "\(self.baseURL)/\(self.tableName)"
-            window.fetch("\(tableURL)/delete", method: "POST", body: "ids=\(self.rowID)") { _ in
-              window.location.href = tableURL
+            let tableURL = "\(self.baseURL)/\(encodeURIComponent(self.tableName))"
+            let options = RequestInit(
+              method: "POST",
+              headers: [("Content-Type", "application/x-www-form-urlencoded")],
+              body: .text("ids=\(encodeURIComponent(self.rowID))")
+            )
+            window.fetch("\(tableURL)/delete", options) { response in
+              if response.ok {
+                window.location.href = tableURL
+              } else {
+                window.alert("Could not delete row (HTTP \(response.status)).")
+              }
             }
           }
         }

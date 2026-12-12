@@ -6,7 +6,7 @@
   import WebComponents
   import WebTypes
 
-  private let baseRoute = Configuration.shared.baseRoute
+  private var baseRoute: String { Configuration.shared.baseRoute }
 
   /// MFA while it is on: the recovery codes (how many are left, and new ones
   /// in their place) and turning MFA off. Each takes a current code from the

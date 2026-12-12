@@ -7,7 +7,7 @@
   import WebComponents
   import WebTypes
 
-  private let baseRoute = Configuration.shared.baseRoute
+  private var baseRoute: String { Configuration.shared.baseRoute }
 
   /// MFA enrollment: the QR code for an authenticator app, the shared secret
   /// for one that can't scan, and the form that turns MFA on with the first

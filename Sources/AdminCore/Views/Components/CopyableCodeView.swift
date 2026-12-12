@@ -83,11 +83,17 @@
           let code = view.querySelector("code")
         else { continue }
         let label = button.getAttribute(data("copy-label")) ?? "Copy"
+        final class ResetTimer: @unchecked Sendable { var id: Int32 = -1 }
+        let resetTimer = ResetTimer()
         _ = button.addEventListener(.click) { (event: Event) in
           window.navigator.clipboard.writeText(from: code)
+          if resetTimer.id >= 0 {
+            window.clearTimeout(resetTimer.id)
+          }
           button.setAttribute(data("copied"), true)
           button.setAttribute("aria-label", "Copied")
-          _ = window.setTimeout(2000) {
+          resetTimer.id = window.setTimeout(2000) {
+            resetTimer.id = -1
             button.setAttribute(data("copied"), false)
             button.setAttribute("aria-label", label)
           }

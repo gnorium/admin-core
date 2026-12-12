@@ -6,7 +6,7 @@
   import WebComponents
   import WebTypes
 
-  private let baseRoute = Configuration.shared.baseRoute
+  private var baseRoute: String { Configuration.shared.baseRoute }
 
   /// List view for a registered model: selectable rows and bulk edit/delete/add actions.
   ///
@@ -161,8 +161,22 @@
       let hasSelection = selectedCount > 0
       let singleSelection = selectedCount == 1
 
-      (editBtn as? HTML.HTMLButtonElement)?.disabled = !singleSelection
-      (deleteBtn as? HTML.HTMLButtonElement)?.disabled = !hasSelection
+      if let btn = editBtn {
+        Self.setDisabled(btn, !singleSelection)
+      }
+      if let btn = deleteBtn {
+        Self.setDisabled(btn, !hasSelection)
+      }
+    }
+
+    private static func setDisabled(_ button: DOM.Element, _ disabled: Bool) {
+      if disabled {
+        _ = button.setAttribute("disabled", "disabled")
+        _ = button.setAttribute("aria-disabled", "true")
+      } else {
+        button.removeAttribute("disabled")
+        button.removeAttribute("aria-disabled")
+      }
     }
 
     private func getSelectedIDs() -> [String] {
@@ -175,13 +189,13 @@
 
     private func handleBulkEdit() {
       let ids = getSelectedIDs()
-      guard let firstID = ids.first else { return }
-      window.location.href = "\(baseRoute)/\(urlPath)/\(firstID)/edit"
+      guard let firstID = ids.first, !stringIsEmpty(urlPath) else { return }
+      window.location.href = "\(baseRoute)/\(urlPath)/\(encodeURIComponent(firstID))/edit"
     }
 
     private func handleBulkDelete() {
       let ids = getSelectedIDs()
-      guard !ids.isEmpty else { return }
+      guard !ids.isEmpty, !stringIsEmpty(urlPath) else { return }
 
       let count = ids.count
       let message =
@@ -191,12 +205,21 @@
 
       let confirmed = window.confirm(message)
       if confirmed {
-        let idsParam = stringJoin(ids, separator: ",")
+        let idsParam = encodeURIComponent(stringJoin(ids, separator: ","))
         // A POST, never a link: a GET that deletes can be triggered from
         // another site, which the sign-in cookie (SameSite=Lax) follows.
         let listURL = "\(baseRoute)/\(urlPath)"
-        window.fetch("\(listURL)/delete", method: "POST", body: "ids=\(idsParam)") { _ in
-          window.location.href = listURL
+        let options = RequestInit(
+          method: "POST",
+          headers: [("Content-Type", "application/x-www-form-urlencoded")],
+          body: .text("ids=\(idsParam)")
+        )
+        window.fetch("\(listURL)/delete", options) { response in
+          if response.ok {
+            window.location.href = listURL
+          } else {
+            window.alert("Could not delete items (HTTP \(response.status)).")
+          }
         }
       }
     }

@@ -6,7 +6,7 @@
   import WebComponents
   import WebTypes
 
-  private let baseRoute = Configuration.shared.baseRoute
+  private var baseRoute: String { Configuration.shared.baseRoute }
 
   /// Top navigation bar for authenticated admin pages.
   ///

@@ -6,7 +6,7 @@
   import WebComponents
   import WebTypes
 
-  private let baseRoute = Configuration.shared.baseRoute
+  private var baseRoute: String { Configuration.shared.baseRoute }
 
   /// The MFA step after a password sign-in: the code from the authenticator
   /// app, or, when the app is lost, one of the recovery codes (each works

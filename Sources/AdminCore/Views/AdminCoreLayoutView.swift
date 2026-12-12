@@ -7,7 +7,7 @@
   import WebComponents
   import WebTypes
 
-  private let baseRoute = Configuration.shared.baseRoute
+  private var baseRoute: String { Configuration.shared.baseRoute }
 
   /// Shared layout fragment for the admin panel.
   /// Provides the Sidebar + Navbar + Content structure.
