@@ -82,7 +82,7 @@
               id: table.name,
               cells: [
                 "index": DOM.Text("\(index + 1)"),
-                "table": LinkView(url: "\(config.baseURL)/\(table.name)") { table.name }.build(),
+                "table": LinkView(url: "\(config.baseURL)/\(AdminPathEncoding.segment(table.name))") { table.name }.build(),
                 "rows": DOM.Text("\(table.rowCount)"),
               ])
           },

@@ -171,13 +171,14 @@
 
         // Pagination
         if totalPages > 1 {
+          let encodedTable = AdminPathEncoding.segment(tableName)
           PaginationView(
             currentPage: currentPage,
             totalPages: totalPages,
             previousUrl: currentPage > 1
-              ? "\(config.baseURL)/\(tableName)?page=\(currentPage - 1)" : nil,
+              ? "\(config.baseURL)/\(encodedTable)?page=\(currentPage - 1)" : nil,
             nextUrl: currentPage < totalPages
-              ? "\(config.baseURL)/\(tableName)?page=\(currentPage + 1)" : nil,
+              ? "\(config.baseURL)/\(encodedTable)?page=\(currentPage + 1)" : nil,
             class: "table-browser-pagination"
           )
         }
