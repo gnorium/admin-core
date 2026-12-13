@@ -237,7 +237,7 @@
             let options = RequestInit(
               method: "POST",
               headers: [("Content-Type", "application/x-www-form-urlencoded")],
-              body: .text("ids=\(encodeURIComponent(self.rowID))")
+              body: .text("ids=\(encodeURIComponent(AdminDeletePayload.encode([self.rowID])))")
             )
             window.fetch("\(tableURL)/delete", options) { response in
               if response.ok {

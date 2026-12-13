@@ -265,6 +265,13 @@
   import WebTypes
 
   /// Client hydration for ``TableBrowserView`` (bulk actions, row navigation, selection count).
+  enum AdminDeletePayload {
+    static func encode(_ ids: [String]) -> String {
+      let quoted = ids.map { stringJoin(["\"", jsonEscapeString($0), "\""], separator: "") }
+      return stringJoin(["[", stringJoin(quoted, separator: ","), "]"], separator: "")
+    }
+  }
+
   public class TableBrowserHydration: @unchecked Sendable {
     public static nonisolated(unsafe) var instance: TableBrowserHydration?
 
@@ -341,7 +348,7 @@
         _ = deleteBtn.addEventListener(.click) { [self] (event: Event) in
           guard !self.selectedRowIDs.isEmpty else { return }
           let count = self.selectedRowIDs.count
-          (ids as? HTML.HTMLInputElement)?.value = stringJoin(self.selectedRowIDs, separator: ",")
+          (ids as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encode(self.selectedRowIDs)
           dialog.querySelector(".dialog-header-title")?.textContent =
             count == 1 ? "Delete 1 row?" : "Delete \(count) rows?"
           DialogView.showModal(dialog, opener: deleteBtn)

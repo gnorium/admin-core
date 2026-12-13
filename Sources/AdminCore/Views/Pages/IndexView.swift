@@ -212,7 +212,7 @@
       let confirmed = window.confirm(message)
       if confirmed {
         deleting = true
-        let idsParam = encodeURIComponent(stringJoin(ids, separator: ","))
+        let idsParam = encodeURIComponent(AdminDeletePayload.encode(ids))
         // A POST, never a link: a GET that deletes can be triggered from
         // another site, which the sign-in cookie (SameSite=Lax) follows.
         let listURL = "\(baseRoute)/\(urlPath)"
