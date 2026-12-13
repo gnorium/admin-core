@@ -385,11 +385,12 @@
       let rows = usersTable.querySelectorAll(".table-row")
       for row in rows {
         _ = row.addEventListener(.click) { [self] (event: Event) in
-          if let target = event.target {
-            let tag = target.tagName
-            if stringEquals(tag, "INPUT") || stringEquals(tag, "LABEL") {
-              return
-            }
+          if let target = event.target,
+            target.closest(
+              "a, button, input, label, select, textarea, summary, [role='button'], [role='link'], [data-tooltip-trigger]"
+            ) != nil
+          {
+            return
           }
           if let rowID = row.getAttribute(data("row-id")), !stringIsEmpty(rowID) {
             window.location.href = "\(self.baseURL)/\(encodeURIComponent(rowID))"

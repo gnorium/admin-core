@@ -208,6 +208,7 @@
     private var tableName: String = ""
     private var rowID: String = ""
     private var baseURL: String = ""
+    private var deleting: Bool = false
 
     init(container: DOM.Element) {
       self.container = container
@@ -224,10 +225,12 @@
     private func bindEvents() {
       if let deleteBtn = container.querySelector(".btn-delete-row") {
         _ = deleteBtn.addEventListener(.click) { [self] (event: Event) in
-          guard !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(self.rowID) else {
+          guard !self.deleting, !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(self.rowID) else {
             return
           }
           if window.confirm("Are you sure you want to delete this row?") {
+            self.deleting = true
+            deleteBtn.setAttribute("disabled", "disabled")
             // A POST, never a link: a GET that deletes can be triggered from
             // another site, which the sign-in cookie (SameSite=Lax) follows.
             let tableURL = "\(self.baseURL)/\(encodeURIComponent(self.tableName))"
@@ -240,6 +243,8 @@
               if response.ok {
                 window.location.href = tableURL
               } else {
+                self.deleting = false
+                deleteBtn.removeAttribute("disabled")
                 window.alert("Could not delete row (HTTP \(response.status)).")
               }
             }
@@ -260,12 +265,18 @@
 
     public static func hydrateIfPresent() {
       guard document.querySelector(".table-row-details-view") != nil else { return }
-      instance = TableRowDetailHydration()
+      if let instance {
+        instance.hydrateAll()
+      } else {
+        instance = TableRowDetailHydration()
+      }
     }
 
     private func hydrateAll() {
       let containers = document.querySelectorAll(".table-row-details-view")
       for container in containers {
+        guard !container.hasAttribute("data-row-detail-hydrated") else { continue }
+        container.setAttribute(data("row-detail-hydrated"), "true")
         let instance = TableRowDetailInstance(container: container)
         instances.append(instance)
       }
