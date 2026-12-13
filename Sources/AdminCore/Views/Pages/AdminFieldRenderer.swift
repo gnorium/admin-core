@@ -5,12 +5,12 @@
   import WebComponents
   import WebTypes
 
-  enum AdminPathEncoding {
+  public enum AdminPathEncoding {
     private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(
       CharacterSet(charactersIn: "/")
     )
 
-    static func segment(_ raw: String) -> String {
+    public static func segment(_ raw: String) -> String {
       raw.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? raw
     }
   }
