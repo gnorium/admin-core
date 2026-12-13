@@ -60,7 +60,7 @@
             NavbarView(siteName: siteName, username: username, signOutUrl: signOutUrl)
           }
 
-          main {
+          div {
             content
           }
           .class("admin-core-content")
