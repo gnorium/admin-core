@@ -56,6 +56,7 @@
     let totalCount: Int
     let currentPage: Int
     let totalPages: Int
+    let perPage: Int
     let config: TableBrowserConfig
 
     /// - Parameters:
@@ -65,6 +66,7 @@
     ///   - totalCount: Total row count across pages.
     ///   - currentPage: 1-based page index.
     ///   - totalPages: Total number of pages.
+    ///   - perPage: Rows per page used to number the `#` column (default `50`).
     ///   - config: URLs and editability.
     public init(
       tableName: String,
@@ -73,14 +75,16 @@
       totalCount: Int,
       currentPage: Int = 1,
       totalPages: Int = 1,
+      perPage: Int = 50,
       config: TableBrowserConfig = TableBrowserConfig()
     ) {
       self.tableName = tableName
       self.columns = columns
       self.rows = rows
       self.totalCount = totalCount
-      self.currentPage = currentPage
-      self.totalPages = totalPages
+      self.currentPage = max(1, currentPage)
+      self.totalPages = max(1, totalPages)
+      self.perPage = max(1, perPage)
       self.config = config
     }
 
@@ -95,7 +99,7 @@
 
       let tableRows: [TableView.Row] = rows.enumerated().map { (index, row) in
         let rowID = row.cells[config.primaryKey] ?? "\(index)"
-        var cells: [String: String] = ["#": "\((currentPage - 1) * 50 + index + 1)"]
+        var cells: [String: String] = ["#": "\((currentPage - 1) * perPage + index + 1)"]
         for column in columns {
           cells[column] = truncateValue(row.cells[column] ?? "")
         }
@@ -275,6 +279,7 @@
     private var selectedRowIDs: [String] = []
     private var tableName: String = ""
     private var baseURL: String = ""
+    private var deleting: Bool = false
 
     public init() {
       hydrate()
@@ -300,13 +305,15 @@
       editButton = document.querySelector(".action-edit")
       deleteButton = document.querySelector(".action-delete")
 
-      // Listen for selection changes from TableView
-      _ = tableView.addEventListener("table-selection-change") { [self] (event: Event) in
-        let detail = event.detail
-        if stringIsEmpty(detail) {
-          self.selectedRowIDs = []
-        } else {
-          self.selectedRowIDs = stringSplit(detail, separator: ",")
+      // Listen for selection changes from TableView; read checkbox values directly
+      // so primary keys containing commas are preserved intact.
+      _ = tableView.addEventListener("table-selection-change") { [self] (_: Event) in
+        let checkboxes = tableView.querySelectorAll("input[name='row-selection']")
+        self.selectedRowIDs = checkboxes.compactMap { el in
+          guard let input = el as? HTML.HTMLInputElement, input.checked, !stringIsEmpty(input.value) else {
+            return nil
+          }
+          return input.value
         }
         self.updateButtonStates()
       }
@@ -339,7 +346,9 @@
             count == 1 ? "Delete 1 row?" : "Delete \(count) rows?"
           DialogView.showModal(dialog, opener: deleteBtn)
         }
-        _ = dialog.addEventListener("dialog-primary") { _ in
+        _ = dialog.addEventListener("dialog-primary") { [self] _ in
+          guard !self.deleting else { return }
+          self.deleting = true
           close()
           (form as? HTML.HTMLFormElement)?.submit()
         }

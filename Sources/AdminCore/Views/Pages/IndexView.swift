@@ -120,10 +120,12 @@
       instance = IndexHydration()
     }
 
+    private var rootEl: DOM.Element?
     private var editBtn: DOM.Element?
     private var deleteBtn: DOM.Element?
     private var baseRoute: String = ""
     private var urlPath: String = ""
+    private var deleting: Bool = false
 
     public init() {
       hydrate()
@@ -131,15 +133,16 @@
 
     public func hydrate() {
       guard let indexRoot = document.querySelector(".index-view") else { return }
+      rootEl = indexRoot
 
       // Read baseRoute and urlPath from server-rendered data attributes on .index-actions
-      if let actions = document.querySelector(".index-actions") {
+      if let actions = indexRoot.querySelector(".index-actions") {
         baseRoute = actions.getAttribute(data("base-route")) ?? "/admin-console"
         urlPath = actions.getAttribute(data("url-path")) ?? ""
       }
 
-      editBtn = document.querySelector(".bulk-edit-btn")
-      deleteBtn = document.querySelector(".bulk-delete-btn")
+      editBtn = indexRoot.querySelector(".bulk-edit-btn")
+      deleteBtn = indexRoot.querySelector(".bulk-delete-btn")
 
       // Listen for selection changes from the TableView (dispatched as CustomEvent)
       _ = indexRoot.addEventListener("table-selection-change") { (event: Event) in
@@ -156,8 +159,7 @@
     }
 
     private func updateButtonStates() {
-      let checkboxes = document.querySelectorAll("[name='row-selection']")
-      let selectedCount = checkboxes.filter { ($0 as? HTML.HTMLInputElement)?.checked ?? false }.count
+      let selectedCount = getSelectedIDs().count
       let hasSelection = selectedCount > 0
       let singleSelection = selectedCount == 1
 
@@ -180,20 +182,24 @@
     }
 
     private func getSelectedIDs() -> [String] {
-      let checkboxes = document.querySelectorAll("[name='row-selection']")
+      guard let rootEl else { return [] }
+      let checkboxes = rootEl.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { checkbox in
-        (checkbox as? HTML.HTMLInputElement)?.checked == true
-          ? (checkbox as? HTML.HTMLInputElement)?.value : nil
+        guard let input = checkbox as? HTML.HTMLInputElement, input.checked, !stringIsEmpty(input.value) else {
+          return nil
+        }
+        return input.value
       }
     }
 
     private func handleBulkEdit() {
       let ids = getSelectedIDs()
-      guard let firstID = ids.first, !stringIsEmpty(urlPath) else { return }
+      guard ids.count == 1, let firstID = ids.first, !stringIsEmpty(urlPath) else { return }
       window.location.href = "\(baseRoute)/\(urlPath)/\(encodeURIComponent(firstID))/edit"
     }
 
     private func handleBulkDelete() {
+      guard !deleting else { return }
       let ids = getSelectedIDs()
       guard !ids.isEmpty, !stringIsEmpty(urlPath) else { return }
 
@@ -205,6 +211,7 @@
 
       let confirmed = window.confirm(message)
       if confirmed {
+        deleting = true
         let idsParam = encodeURIComponent(stringJoin(ids, separator: ","))
         // A POST, never a link: a GET that deletes can be triggered from
         // another site, which the sign-in cookie (SameSite=Lax) follows.
@@ -214,10 +221,11 @@
           headers: [("Content-Type", "application/x-www-form-urlencoded")],
           body: .text("ids=\(idsParam)")
         )
-        window.fetch("\(listURL)/delete", options) { response in
+        window.fetch("\(listURL)/delete", options) { [self] response in
           if response.ok {
             window.location.href = listURL
           } else {
+            self.deleting = false
             window.alert("Could not delete items (HTTP \(response.status)).")
           }
         }

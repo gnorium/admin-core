@@ -345,8 +345,10 @@
       instance = UsersHydration()
     }
 
+    private var tableEl: DOM.Element?
     private var actionButtons: [DOM.Element] = []
     private var baseURL: String = "/admin-console/users"
+    private var inFlight: Bool = false
 
     public init() {
       hydrate()
@@ -356,6 +358,7 @@
       guard let root = document.querySelector(".users-view"),
         let usersTable = root.querySelector(".users-table")
       else { return }
+      tableEl = usersTable
 
       if let configuredBase = root.getAttribute(data("base-url")), !stringIsEmpty(configuredBase) {
         baseURL = configuredBase
@@ -396,7 +399,8 @@
     }
 
     private func selectedUserIDs() -> [String] {
-      let checkboxes = document.querySelectorAll("[name='row-selection']")
+      guard let tableEl else { return [] }
+      let checkboxes = tableEl.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { checkbox in
         guard (checkbox as? HTML.HTMLInputElement)?.checked == true,
           let value = (checkbox as? HTML.HTMLInputElement)?.value,
@@ -407,6 +411,7 @@
     }
 
     private func handleBulkAction(action: String, label: String) {
+      guard !inFlight else { return }
       let ids = selectedUserIDs()
       guard !ids.isEmpty else { return }
       let count = ids.count
@@ -415,6 +420,7 @@
         ? "\(label) 1 selected user?"
         : "\(label) \(count) selected users?"
       guard window.confirm(prompt) else { return }
+      inFlight = true
       runBulkAction(ids: ids, index: 0, action: action, label: label)
     }
 
@@ -428,7 +434,12 @@
         if response.ok {
           self.runBulkAction(ids: ids, index: index + 1, action: action, label: label)
         } else {
+          self.inFlight = false
           window.alert("\(label) failed (HTTP \(response.status)).")
+          if index > 0 {
+            // Earlier users in this batch already changed on the server; reload so the table reflects live state.
+            window.location.reload()
+          }
         }
       }
     }
