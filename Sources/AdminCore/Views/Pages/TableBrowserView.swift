@@ -164,7 +164,7 @@
                 .class("table-browser-delete-note")
             }
           }
-          .action("\(config.baseURL)/\(tableName)/delete")
+          .action("\(config.baseURL)/\(AdminPathEncoding.segment(tableName))/delete")
           .method(.post)
           .class("table-browser-delete-form")
         }

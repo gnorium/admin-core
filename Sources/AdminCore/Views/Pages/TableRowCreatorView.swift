@@ -50,11 +50,11 @@
         form {
           // Fields
           if let admin = admin {
-            // Managed mode—use FieldConfig but keep it simple
             for field in admin.editFields {
-              renderFieldGroup(
-                labelText: field.label, name: field.name,
-                value: data.values[field.name] ?? field.defaultValue ?? "")
+              AdminFieldRenderer.render(
+                field,
+                value: data.values[field.name] ?? field.defaultValue ?? ""
+              )
             }
           } else {
             // Raw mode—loop through columns
@@ -84,7 +84,7 @@
             class: "form-actions"
           )
         }
-        .action("\(config.baseURL)/\(tableName)")
+        .action("\(config.baseURL)/\(AdminPathEncoding.segment(tableName))")
         .method(.post)
         .class("table-editor-form")
       }
@@ -142,34 +142,29 @@
 
     @HTMLBuilder
     private func renderFieldGroup(labelText: String, name: String, value: String) -> [DOM.Node] {
-      div {
-        label { labelText }
-          .for("field-\(name)")
-
-        let isLongText = name == "content" || name == "description"
-
-        if isLongText {
+      let isLongText = value.count > 100 || name == "content" || name == "description"
+      let isJSON = value.hasPrefix("[") || value.hasPrefix("{")
+      FieldView(id: "field-\(name)") {
+        labelText
+      } input: {
+        if isLongText || isJSON {
           TextAreaView(
             id: "field-\(name)",
             name: name,
-            placeholder: "Enter \(labelText.lowercased())...",
+            placeholder: labelText,
             value: value,
-            rows: 12,
-            autosize: true,
-            class: "field-input"
+            rows: isJSON ? 8 : 12,
+            autosize: true
           )
         } else {
           TextInputView(
             id: "field-\(name)",
             name: name,
-            placeholder: "Enter \(labelText.lowercased())...",
-            value: value,
-            class: "field-input"
+            placeholder: labelText,
+            value: value
           )
         }
       }
-      .class("field-group")
-
     }
   }
 #endif

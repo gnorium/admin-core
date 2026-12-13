@@ -69,7 +69,7 @@
               label: "Complete Registration", icon: IconView(icon: { s in UserPlusIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, type: .submit,
               fullWidth: true)
           }
-          .action("\(baseRoute)/register/\(token)")
+          .action("\(baseRoute)/register/\(AdminPathEncoding.segment(token))")
           .method(.post)
         }
         .class("register-card")

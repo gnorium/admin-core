@@ -47,29 +47,31 @@
           }
           .class("row-detail-heading")
 
-          // Action buttons
-          div {
-            ButtonView(
-              label: "Edit", icon: IconView(icon: { s in PencilIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize),
-              buttonColor: .gray,
-              weight: .subtle,
-              size: .large,
-              url: "\(config.baseURL)/\(tableName)/\(rowID)/edit",
-              class: "btn-edit-row"
-            )
+          // Action buttons (shown only when the table is editable)
+          if config.editable {
+            div {
+              ButtonView(
+                label: "Edit", icon: IconView(icon: { s in PencilIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize),
+                buttonColor: .gray,
+                weight: .subtle,
+                size: .large,
+                url: "\(config.baseURL)/\(AdminPathEncoding.segment(tableName))/\(AdminPathEncoding.segment(rowID))/edit",
+                class: "btn-edit-row"
+              )
 
-            ButtonView(
-              label: "Delete", icon: IconView(icon: { s in Trash2IconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize),
-              buttonColor: .gray,
-              weight: .subtle,
-              size: .large,
-              class: "btn-delete-row"
-            )
+              ButtonView(
+                label: "Delete", icon: IconView(icon: { s in Trash2IconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize),
+                buttonColor: .gray,
+                weight: .subtle,
+                size: .large,
+                class: "btn-delete-row"
+              )
+            }
+            .class("row-detail-actions")
+            .data("table", tableName)
+            .data("row-id", rowID)
+            .data("base-url", config.baseURL)
           }
-          .class("row-detail-actions")
-          .data("table", tableName)
-          .data("row-id", rowID)
-          .data("base-url", config.baseURL)
         }
         .class("row-detail-header")
 

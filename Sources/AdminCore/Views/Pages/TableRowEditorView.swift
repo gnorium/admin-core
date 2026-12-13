@@ -73,11 +73,11 @@
 
           // Fields
           if let admin = admin {
-            // Managed mode—use FieldConfig but keep it simple
             for field in admin.editFields {
-              renderFieldGroup(
-                labelText: field.label, name: field.name,
-                value: data.values[field.name] ?? field.defaultValue ?? "")
+              AdminFieldRenderer.render(
+                field,
+                value: data.values[field.name] ?? field.defaultValue ?? ""
+              )
             }
           } else {
             // Raw mode—loop through columns
@@ -107,7 +107,7 @@
             class: "form-actions"
           )
         }
-        .action("\(config.baseURL)/\(tableName)/\(rowID)")
+        .action("\(config.baseURL)/\(AdminPathEncoding.segment(tableName))/\(AdminPathEncoding.segment(rowID))")
         .method(.post)
         .class("table-editor-form")
       }
