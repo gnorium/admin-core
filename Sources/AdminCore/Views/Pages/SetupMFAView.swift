@@ -148,9 +148,11 @@
 
     public func hydrate() {
       guard let container = document.querySelector(".setup-mfa-view"),
+        !container.hasAttribute("data-setup-mfa-hydrated"),
         let otpauthURL = container.getAttribute(data("otpauth-url")),
         let qrCode = container.querySelector(".setup-mfa-qr-code")
       else { return }
+      container.setAttribute(data("setup-mfa-hydrated"), "true")
 
       QRCode(qrCode, text: otpauthURL, width: 176, height: 176)
       // qrcodejs titles its element with the text it encodes: the secret,

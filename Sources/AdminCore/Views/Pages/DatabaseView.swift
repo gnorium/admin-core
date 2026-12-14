@@ -2,6 +2,7 @@
   import CSSBuilder
   import DesignTokens
   import DOMBuilder
+  import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebComponents
   import WebTypes
@@ -83,7 +84,7 @@
               cells: [
                 "index": DOM.Text("\(index + 1)"),
                 "table": LinkView(url: "\(config.baseURL)/\(AdminPathEncoding.segment(table.name))") { table.name }.build(),
-                "rows": DOM.Text("\(table.rowCount)"),
+                "rows": DOM.Text(formatNumberWithCommas(table.rowCount)),
               ])
           },
           class: "database-tables",

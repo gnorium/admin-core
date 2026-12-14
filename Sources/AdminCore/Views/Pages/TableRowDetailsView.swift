@@ -224,6 +224,10 @@
 
     private func bindEvents() {
       if let deleteBtn = container.querySelector(".btn-delete-row") {
+        _ = window.addEventListener("pageshow") { [self] _ in
+          self.deleting = false
+          deleteBtn.removeAttribute("disabled")
+        }
         _ = deleteBtn.addEventListener(.click) { [self] (event: Event) in
           guard !self.deleting, !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(self.rowID) else {
             return

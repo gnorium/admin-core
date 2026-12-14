@@ -2,6 +2,7 @@
   import CSSBuilder
   import DesignTokens
   import DOMBuilder
+  import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebComponents
   import WebTypes
@@ -321,7 +322,7 @@
       div {
         span { label }
           .class("users-stat-label")
-        div { "\(value)" }
+        div { formatNumberWithCommas(value) }
           .class("users-stat-value")
       }
       .class("users-stat")

@@ -2,6 +2,7 @@
   import CSSBuilder
   import DesignTokens
   import DOMBuilder
+  import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebComponents
   import WebTypes
@@ -112,7 +113,7 @@
           h1 { tableName }
             .class("table-browser-title")
 
-          p { "\(totalCount) rows" }
+          p { "\(formatNumberWithCommas(totalCount)) rows" }
             .class("table-browser-subtitle")
         }
         .class("table-browser-header")
