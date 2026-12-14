@@ -132,8 +132,14 @@
     }
 
     public func hydrate() {
-      guard let indexRoot = document.querySelector(".index-view") else { return }
+      guard let indexRoot = document.querySelector(".index-view"),
+        !stringEquals(indexRoot.getAttribute(data("index-hydrated")) ?? "", "true")
+      else { return }
+      indexRoot.setAttribute(data("index-hydrated"), "true")
       rootEl = indexRoot
+      _ = window.addEventListener("pageshow") { [self] _ in
+        self.deleting = false
+      }
 
       // Read baseRoute and urlPath from server-rendered data attributes on .index-actions
       if let actions = indexRoot.querySelector(".index-actions") {

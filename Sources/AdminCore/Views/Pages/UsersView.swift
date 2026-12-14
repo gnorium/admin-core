@@ -356,9 +356,14 @@
 
     public func hydrate() {
       guard let root = document.querySelector(".users-view"),
+        !stringEquals(root.getAttribute(data("users-hydrated")) ?? "", "true"),
         let usersTable = root.querySelector(".users-table")
       else { return }
+      root.setAttribute(data("users-hydrated"), "true")
       tableEl = usersTable
+      _ = window.addEventListener("pageshow") { [self] _ in
+        self.inFlight = false
+      }
 
       if let configuredBase = root.getAttribute(data("base-url")), !stringIsEmpty(configuredBase) {
         baseURL = configuredBase

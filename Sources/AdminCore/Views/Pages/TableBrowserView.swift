@@ -280,6 +280,7 @@
       instance = TableBrowserHydration()
     }
 
+    private var rootEl: DOM.Element?
     private var selectionCountEl: DOM.Element?
     private var editButton: DOM.Element?
     private var deleteButton: DOM.Element?
@@ -294,8 +295,11 @@
 
     private func hydrate() {
       guard let root = document.querySelector(".table-browser-view"),
+        !stringEquals(root.getAttribute(data("table-browser-hydrated")) ?? "", "true"),
         let tableView = root.querySelector(".table-browser-data")
       else { return }
+      root.setAttribute(data("table-browser-hydrated"), "true")
+      rootEl = root
 
       // Read routing config unconditionally from .table-browser-view so read-only
       // tables (editable: false) never fall back to empty baseURL/tableName.
@@ -308,9 +312,13 @@
         if stringIsEmpty(baseURL) { baseURL = toolbar.getAttribute(data("base-url")) ?? "" }
       }
 
-      selectionCountEl = document.querySelector(".selection-count")
-      editButton = document.querySelector(".action-edit")
-      deleteButton = document.querySelector(".action-delete")
+      selectionCountEl = root.querySelector(".selection-count")
+      editButton = root.querySelector(".action-edit")
+      deleteButton = root.querySelector(".action-delete")
+
+      _ = window.addEventListener("pageshow") { [self] _ in
+        self.deleting = false
+      }
 
       // Listen for selection changes from TableView; read checkbox values directly
       // so primary keys containing commas are preserved intact.
@@ -340,7 +348,7 @@
 
       // Delete: the dialog asks, naming how many; its Delete posts the form.
       if let deleteBtn = deleteButton,
-        let form = document.querySelector(".table-browser-delete-form"),
+        let form = root.querySelector(".table-browser-delete-form"),
         let ids = form.querySelector(".table-browser-delete-ids"),
         let dialog = form.querySelector(".table-browser-delete-dialog")
       {
@@ -393,10 +401,10 @@
     private func updateButtonStates() {
       let count = selectedRowIDs.count
 
-      // Re-query ensuring we have the latest elements from the DOM
-      let countEl = document.querySelector(".selection-count")
-      let editBtn = document.querySelector(".action-edit")
-      let deleteBtn = document.querySelector(".action-delete")
+      // Re-query within this table browser instance to keep multi-instance isolation.
+      let countEl = rootEl?.querySelector(".selection-count") ?? selectionCountEl
+      let editBtn = rootEl?.querySelector(".action-edit") ?? editButton
+      let deleteBtn = rootEl?.querySelector(".action-delete") ?? deleteButton
 
       if let el = countEl {
         el.textContent = "\(count) selected"

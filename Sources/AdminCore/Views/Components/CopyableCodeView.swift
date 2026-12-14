@@ -79,9 +79,11 @@
 
     public init() {
       for view in document.querySelectorAll(".copyable-code-view") {
-        guard let button = view.querySelector(".copyable-code-copy"),
+        guard !stringEquals(view.getAttribute(data("copyable-code-hydrated")) ?? "", "true"),
+          let button = view.querySelector(".copyable-code-copy"),
           let code = view.querySelector("code")
         else { continue }
+        view.setAttribute(data("copyable-code-hydrated"), "true")
         let label = button.getAttribute(data("copy-label")) ?? "Copy"
         final class ResetTimer: @unchecked Sendable { var id: Int32 = -1 }
         let resetTimer = ResetTimer()
