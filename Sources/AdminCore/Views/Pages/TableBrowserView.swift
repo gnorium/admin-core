@@ -67,7 +67,7 @@
     ///   - totalCount: Total row count across pages.
     ///   - currentPage: 1-based page index.
     ///   - totalPages: Total number of pages.
-    ///   - perPage: Rows per page used to number the `#` column (default `50`).
+    ///   - perPage: Rows per page used to number the `#` column (default `PaginationView.perPage`).
     ///   - config: URLs and editability.
     public init(
       tableName: String,
@@ -76,7 +76,7 @@
       totalCount: Int,
       currentPage: Int = 1,
       totalPages: Int = 1,
-      perPage: Int = 50,
+      perPage: Int = PaginationView.perPage,
       config: TableBrowserConfig = TableBrowserConfig()
     ) {
       self.tableName = tableName
@@ -102,7 +102,7 @@
         let rowID = row.cells[config.primaryKey] ?? "\(index)"
         var cells: [String: String] = ["#": "\((currentPage - 1) * perPage + index + 1)"]
         for column in columns {
-          cells[column] = truncateValue(row.cells[column] ?? "")
+          cells[column] = row.cells[column] ?? ""
         }
         return TableView.Row(id: rowID, cells: cells)
       }
@@ -256,13 +256,6 @@
           color(colorBase)
         }
       }
-    }
-
-    private func truncateValue(_ value: String) -> String {
-      if value.count > 50 {
-        return String(value.prefix(47)) + "..."
-      }
-      return value
     }
   }
 #endif

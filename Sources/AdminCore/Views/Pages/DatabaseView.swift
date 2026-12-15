@@ -84,7 +84,9 @@
               cells: [
                 "index": DOM.Text("\(index + 1)"),
                 "table": LinkView(url: "\(config.baseURL)/\(AdminPathEncoding.segment(table.name))") { table.name }.build(),
-                "rows": DOM.Text(formatNumberWithCommas(table.rowCount)),
+                "rows": span { formatNumberWithCommas(table.rowCount) }
+                  .data("sort-value", "\(table.rowCount)")
+                  .build(),
               ])
           },
           class: "database-tables",

@@ -17,9 +17,12 @@
   public struct VerifyMFAView: HTMLContent {
     /// The local path to return to once verified, if any.
     public let redirect: String?
+    /// Form action URL; defaults to the admin console's verify endpoint.
+    public let action: String?
 
-    public init(redirect: String? = nil) {
+    public init(redirect: String? = nil, action: String? = nil) {
       self.redirect = redirect
+      self.action = action
     }
 
     public func build() -> DOM.Node {
@@ -47,7 +50,7 @@
           ButtonView(
             label: "Verify", icon: IconView(icon: { s in CheckIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, type: .submit, fullWidth: true)
         }
-        .action("\(baseRoute)/authentication/verify")
+        .action(action ?? "\(baseRoute)/authentication/verify")
         .method(.post)
         .novalidate()
         .class("verify-mfa-form")
@@ -76,7 +79,7 @@
             label: "Use Recovery Code", icon: IconView(icon: { s in KeyIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .gray, weight: .subtle, size: .large, type: .submit,
             fullWidth: true)
         }
-        .action("\(baseRoute)/authentication/verify")
+        .action(action ?? "\(baseRoute)/authentication/verify")
         .method(.post)
         .novalidate()
         .class("verify-mfa-recovery-form")

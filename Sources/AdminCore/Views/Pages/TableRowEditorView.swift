@@ -96,12 +96,12 @@
             buttons: [
               .init(
                 value: "save", label: "Save Changes",
-                buttonColor: .blue, weight: .solid, type: .submit, class: "btn-save"
+                buttonColor: .blue, weight: .solid, size: .large, type: .submit, class: "btn-save"
               ),
               .init(
                 value: "cancel", label: "Cancel",
-                icon: IconView(icon: { s in XIconView(size: s) }, size: ButtonView.ButtonSize.medium.labelIconSize).build(),
-                url: config.backURL, class: "btn-cancel"
+                icon: IconView(icon: { s in XIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize).build(),
+                url: config.backURL, size: .large, class: "btn-cancel"
               ),
             ],
             class: "form-actions"

@@ -32,7 +32,7 @@
       role: String = "User",
       status: String = "Active",
       mfaEnabled: Bool = false,
-      joinedDate: String = "N/A"
+      joinedDate: String = "—"
     ) {
       self.id = id
       self.username = username
@@ -187,7 +187,7 @@
                 label: action.label,
                 buttonColor: .gray,
                 weight: .subtle,
-                size: .medium,
+                size: .large,
                 disabled: true,
                 class: action.cssClass,
                 data: [("action", action.action), ("label", action.label)]
