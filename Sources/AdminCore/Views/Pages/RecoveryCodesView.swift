@@ -15,20 +15,33 @@
   /// says to store them now (they are kept only as hashes, and never shown
   /// again).
   public struct RecoveryCodesView: HTMLContent {
+    /// The account these recovery codes belong to.
+    public let username: String
     /// The codes, formatted as shown ("ABCD-EFGH").
     public let codes: [String]
     /// Where Continue goes.
     public let continueURL: String
 
-    public init(codes: [String], continueURL: String) {
+    public init(username: String, codes: [String], continueURL: String) {
+      self.username = username
       self.codes = codes
       self.continueURL = continueURL
     }
 
     public func build() -> DOM.Node {
       let text = codes.joined(separator: "\n")
+      let safeUsername = String(
+        username.unicodeScalars.filter { scalar in
+          (scalar >= "a" && scalar <= "z")
+            || (scalar >= "A" && scalar <= "Z")
+            || (scalar >= "0" && scalar <= "9")
+            || scalar == "." || scalar == "_" || scalar == "-"
+        })
+      let header = username.isEmpty ? "Gnorium recovery codes" : "Gnorium recovery codes for @\(username)"
+      let filename =
+        safeUsername.isEmpty ? "gnorium-recovery-codes.txt" : "gnorium-recovery-codes-\(safeUsername).txt"
       let file =
-        "Gnorium recovery codes\nEach code works once, in place of a code from your authenticator app.\n\n\(text)\n"
+        "\(header)\nEach code works once, in place of a code from your authenticator app.\n\n\(text)\n"
       let encoded =
         file.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~"))) ?? ""
       return div {
@@ -42,7 +55,7 @@
             buttonColor: .gray, weight: .subtle, size: .large, url: "data:text/plain;charset=utf-8,\(encoded)",
             fullWidth: true, class: "recovery-codes-download"
           )
-          .download("gnorium-recovery-codes.txt")
+          .download(filename)
           ButtonView(
             label: "Continue", icon: IconView(icon: { s in ArrowRightIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, url: continueURL, fullWidth: true,
             class: "recovery-codes-continue")

@@ -66,7 +66,7 @@
           form {
             codeField(id: "manage-mfa-code", error: disableError)
             ButtonView(
-              label: "Turn Off MFA", icon: IconView(icon: { s in BanIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .red, weight: .solid, size: .large, type: .submit,
+              label: "Turn Off MFA", icon: IconView(icon: { s in BanIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .gray, weight: .subtle, size: .large, type: .submit,
               fullWidth: true)
           }
           .action("\(baseRoute)/authentication/disable")

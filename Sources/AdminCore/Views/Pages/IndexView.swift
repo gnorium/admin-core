@@ -47,12 +47,22 @@
         div {
           ButtonGroupView(
             buttons: [
-              .init(value: "edit", label: "Edit", disabled: true, class: "bulk-edit-btn"),
-              .init(value: "delete", label: "Delete", disabled: true, class: "bulk-delete-btn"),
+              .init(
+                value: "edit", label: "Edit",
+                icon: IconView(
+                  icon: { s in PencilIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize
+                ).build(),
+                disabled: true, size: .large, class: "bulk-edit-btn"),
+              .init(
+                value: "delete", label: "Delete",
+                icon: IconView(
+                  icon: { s in Trash2IconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize
+                ).build(),
+                disabled: true, size: .large, class: "bulk-delete-btn"),
               .init(
                 value: "add", label: "Add \(admin.modelName)",
                 url: "\(baseRoute)/\(admin.urlPath)/new",
-                buttonColor: .blue, weight: .solid
+                buttonColor: .blue, weight: .solid, size: .large
               ),
             ],
             class: "index-actions",
