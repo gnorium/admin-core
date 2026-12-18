@@ -50,7 +50,7 @@
           ButtonView(
             label: "Verify", icon: IconView(icon: { s in CheckIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, type: .submit, fullWidth: true)
         }
-        .action(action ?? "\(baseRoute)/authentication/verify")
+        .action(action ?? "/account/authentication/verify")
         .method(.post)
         .novalidate()
         .class("verify-mfa-form")
@@ -79,7 +79,7 @@
             label: "Use Recovery Code", icon: IconView(icon: { s in KeyIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .gray, weight: .subtle, size: .large, type: .submit,
             fullWidth: true)
         }
-        .action(action ?? "\(baseRoute)/authentication/verify")
+        .action(action ?? "/account/authentication/verify")
         .method(.post)
         .novalidate()
         .class("verify-mfa-recovery-form")

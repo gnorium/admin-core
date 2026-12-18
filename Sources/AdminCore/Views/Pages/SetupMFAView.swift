@@ -75,7 +75,7 @@
           ButtonView(
             label: "Enable MFA", icon: IconView(icon: { s in LockIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, type: .submit, fullWidth: true)
         }
-        .action("\(baseRoute)/authentication/setup\(query)")
+        .action("/account/authentication/setup\(query)")
         .method(.post)
         .novalidate()
         .class("setup-mfa-form")

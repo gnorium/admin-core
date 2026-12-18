@@ -49,7 +49,7 @@
               label: "Regenerate Recovery Codes", icon: IconView(icon: { s in RefreshClockwiseIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .gray, weight: .subtle, size: .large, type: .submit,
               fullWidth: true)
           }
-          .action("\(baseRoute)/authentication/regenerate-recovery")
+          .action("/account/authentication/regenerate-recovery")
           .method(.post)
           .novalidate()
           .class("manage-mfa-form manage-mfa-regenerate-form")
@@ -69,7 +69,7 @@
               label: "Turn Off MFA", icon: IconView(icon: { s in BanIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .gray, weight: .subtle, size: .large, type: .submit,
               fullWidth: true)
           }
-          .action("\(baseRoute)/authentication/disable")
+          .action("/account/authentication/disable")
           .method(.post)
           .novalidate()
           .class("manage-mfa-form manage-mfa-disable-form")
