@@ -101,7 +101,7 @@
         .style {
           selector("&") { padding(0) }
           selector(".sidebar-title") {
-            fontSize(fontSizeMedium16)
+            fontSize(fontSizeXSmall12)
             fontFamily(typographyFontSans)
             fontWeight(fontWeightSemiBold)
             color(colorSubtle)
