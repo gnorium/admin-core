@@ -49,18 +49,28 @@
     ) {
       self.items =
         items ?? [
-          SidebarItem(label: "Dashboard", url: baseRoute),
-          SidebarItem(label: "Users", url: "\(baseRoute)/users"),
-          SidebarItem(label: "Database", url: "\(baseRoute)/database"),
-          SidebarItem(label: "Invites", url: "\(baseRoute)/invites"),
-          SidebarItem(label: "Security", url: "/account/authentication/setup"),
+          SidebarItem(
+            label: "Dashboard", url: baseRoute,
+            icon: { size in [IconView(icon: { s in LayoutDashboardIconView(size: s) }, size: size).build()] }),
+          SidebarItem(
+            label: "Users", url: "\(baseRoute)/users",
+            icon: { size in [IconView(icon: { s in UsersIconView(size: s) }, size: size).build()] }),
+          SidebarItem(
+            label: "Database", url: "\(baseRoute)/database",
+            icon: { size in [IconView(icon: { s in DatabaseIconView(size: s) }, size: size).build()] }),
+          SidebarItem(
+            label: "Invites", url: "\(baseRoute)/invites",
+            icon: { size in [IconView(icon: { s in UserPlusIconView(size: s) }, size: size).build()] }),
+          SidebarItem(
+            label: "Security", url: "/account/authentication/setup",
+            icon: { size in [IconView(icon: { s in LockIconView(size: s) }, size: size).build()] }),
         ]
       self.bottomItems =
         bottomItems ?? [
           SidebarItem(
             label: "Back to site", url: "/",
             icon: { size in
-              [ChevronLeftIconView(size: size).build()]
+              [IconView(icon: { s in ChevronLeftIconView(size: s) }, size: size).build()]
             })
         ]
       self.collapsed = collapsed
@@ -76,8 +86,12 @@
             ul {
               // Section header
               li {
-                h6 { "Admin Console" }
-                  .class("sidebar-title")
+                h6 {
+                  IconLabelView(
+                    "Admin Console",
+                    mark: IconView(icon: { s in SlidersVerticalIconView(size: s) }, size: fontSizeXSmall12).build())
+                }
+                .class("sidebar-title")
               }
 
               for item in items {
@@ -130,10 +144,9 @@
     @HTMLBuilder
     private func renderItem(_ item: SidebarItem, linkClass: String = "sidebar-link") -> [DOM.Node] {
       li {
-        if let icon = item.icon {
+        if let icon = item.icon, let mark = icon(fontSizeMedium16).first {
           LinkView(url: item.url, weight: .plain, class: linkClass) {
-            icon(fontSizeMedium16)
-            span { item.label }
+            IconLabelView(item.label, mark: mark)
           }
         } else {
           LinkView(url: item.url, weight: .plain, class: linkClass) {
