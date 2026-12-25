@@ -201,6 +201,8 @@
           div {
             span { "0 selected" }
               .class("selection-count")
+              .role(.status)
+              .addingAttribute("aria-atomic", "true")
 
             ButtonGroupView(
               buttons: [
@@ -328,7 +330,6 @@
         descendant(".table-browser-empty-title") {
           fontSize(fontSizeLarge18)
           fontWeight(fontWeightSemiBold)
-          marginBlockEnd(spacing8)
         }
         descendant(".table-browser-empty-description") { color(colorSubtle) }
         descendant(".table-browser-data .table-row-link") { cursor(.pointer) }

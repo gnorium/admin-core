@@ -43,7 +43,7 @@
                 }
 
                 FieldView(id: "email") {
-                  "Email Address"
+                  "Email address"
                 } input: {
                   TextInputView(
                     id: "email", name: "email", placeholder: "Email address", type: .email,
@@ -54,8 +54,11 @@
                   "Password"
                 } input: {
                   TextInputView(
-                    id: "password", name: "password", placeholder: "Choose a strong password",
-                    type: .password, required: true)
+                    id: "password", name: "password", placeholder: "Password",
+                    type: .password, required: true,
+                    inputAttributes: [("aria-describedby", "password-help-text")])
+                } helpText: {
+                  "Choose a strong password."
                 }
               }
               .class("register-fields")

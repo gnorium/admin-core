@@ -283,7 +283,6 @@
         descendant(".users-empty-title") {
           fontSize(fontSizeLarge18)
           fontWeight(fontWeightNormal)
-          marginBottom(spacing8)
         }
         descendant(".users-empty-description") { color(colorSubtle) }
         descendant(".users-stat") {
