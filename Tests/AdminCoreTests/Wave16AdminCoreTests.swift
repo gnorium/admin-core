@@ -1,0 +1,183 @@
+import DOMBuilder
+import HTMLBuilder
+import WebTypes
+import XCTest
+
+@testable import AdminCore
+
+/// Wave 16 WP-16G unit tests for AdminCore views and mutation response checks:
+/// - ADMIN-01: TableRowEditorView hidden `_row_version` optimistic concurrency token
+/// - ADMIN-02: TableRowDetailsView & TableRowEditorView SQL `NULL` vs `""` vs whitespace separation
+/// - ADMIN-03: TableRowEditorView & TableBrowserView custom non-`id` primary key handling
+/// - ADMIN-04: Strict fetch response validation rejecting 200 HTML auth/MFA redirect bodies
+final class Wave16AdminCoreTests: XCTestCase {
+  private func elements(in node: DOM.Node) -> [DOM.Element] {
+    if let fragment = node as? DOM.DocumentFragment {
+      return fragment.children.flatMap { elements(in: $0) }
+    }
+    guard let element = node as? DOM.Element else { return [] }
+    return [element] + element.children.flatMap { elements(in: $0) }
+  }
+
+  private func attribute(_ name: String, in element: DOM.Element) -> String? {
+    element.attributes.first(where: { $0.0 == name })?.1
+  }
+
+  private func hasClass(_ className: String, in element: DOM.Element) -> Bool {
+    guard let classes = attribute("class", in: element) else { return false }
+    return classes.split(whereSeparator: \.isWhitespace).contains(Substring(className))
+  }
+
+  private func text(in node: DOM.Node) -> String {
+    if let text = node as? DOM.Text { return text.content }
+    if let fragment = node as? DOM.DocumentFragment {
+      return fragment.children.map { text(in: $0) }.joined()
+    }
+    return (node as? DOM.Element)?.children.map { text(in: $0) }.joined() ?? ""
+  }
+
+  // MARK: - ADMIN-02: TableRowDetailsView distinguishes SQL NULL, empty string "", and whitespace
+
+  func testTableRowDetailsDistinguishesNullEmptyStringAndWhitespace() throws {
+    let view = TableRowDetailsView(
+      tableName: "feature_flag_allowed_users",
+      columns: ["id", "null_note", "empty_note", "spaces_note", "text_note"],
+      rowData: [
+        "id": "row-1",
+        "null_note": "",
+        "empty_note": "",
+        "spaces_note": "   ",
+        "text_note": "hello",
+      ],
+      rowID: "row-1",
+      nullColumns: ["null_note"]
+    )
+
+    let root = view.build()
+    let fields = elements(in: root).filter { hasClass("row-detail-field", in: $0) }
+    XCTAssertEqual(fields.count, 5)
+
+    // null_note -> .row-detail-null with "NULL"
+    let nullSpan = try XCTUnwrap(elements(in: fields[1]).first { hasClass("row-detail-null", in: $0) })
+    XCTAssertEqual(text(in: nullSpan), "NULL")
+    XCTAssertTrue(elements(in: fields[1]).filter { hasClass("row-detail-empty", in: $0) }.isEmpty)
+
+    // empty_note -> .row-detail-empty with "\"\"" (never mislabeled NULL)
+    let emptySpan = try XCTUnwrap(elements(in: fields[2]).first { hasClass("row-detail-empty", in: $0) })
+    XCTAssertEqual(text(in: emptySpan), "\"\"")
+    XCTAssertTrue(elements(in: fields[2]).filter { hasClass("row-detail-null", in: $0) }.isEmpty)
+
+    // spaces_note -> .row-detail-value preserving exact whitespace
+    let spacesSpan = try XCTUnwrap(elements(in: fields[3]).first { hasClass("row-detail-value", in: $0) })
+    XCTAssertEqual(text(in: spacesSpan), "   ")
+    XCTAssertTrue(elements(in: fields[3]).filter { hasClass("row-detail-null", in: $0) }.isEmpty)
+
+    // text_note -> .row-detail-value with "hello"
+    let textSpan = try XCTUnwrap(elements(in: fields[4]).first { hasClass("row-detail-value", in: $0) })
+    XCTAssertEqual(text(in: textSpan), "hello")
+  }
+
+  // MARK: - ADMIN-01, ADMIN-02, ADMIN-03: TableRowEditorView _row_version, _null_<col>, custom PK
+
+  func testTableRowEditorRendersRowVersionNullCheckboxesAndCustomPrimaryKeyOnly() throws {
+    let view = TableRowEditorView(
+      tableName: "chinese_public_holidays",
+      columns: ["year", "id", "source_url", "note", "empty_note"],
+      rowData: [
+        "year": "2026",
+        "id": "custom-non-pk-id",
+        "source_url": "https://example.org/2026.json",
+        "note": "",
+        "empty_note": "",
+      ],
+      rowID: "2026",
+      nullColumns: ["note"],
+      nullableColumns: ["note", "empty_note", "year"],
+      rowVersion: "deadbeef0123456789abcdef",
+      config: TableBrowserConfig(primaryKey: "year")
+    )
+
+    let root = view.build()
+    let all = elements(in: root)
+
+    // Hidden _row_version input carries exact optimistic concurrency token.
+    let versionInput = try XCTUnwrap(
+      all.first { $0.tag == "input" && attribute("name", in: $0) == "_row_version" }
+    )
+    XCTAssertEqual(attribute("type", in: versionInput), "hidden")
+    XCTAssertEqual(attribute("value", in: versionInput), "deadbeef0123456789abcdef")
+
+    // Configured PK (`year`) is read-only; non-PK `id` remains editable!
+    let yearInput = try XCTUnwrap(all.first { $0.tag == "input" && attribute("name", in: $0) == "year" })
+    XCTAssertNotNil(attribute("readonly", in: yearInput), "Configured PK `year` must be readonly")
+
+    let idInput = try XCTUnwrap(all.first { $0.tag == "input" && attribute("name", in: $0) == "id" })
+    XCTAssertNil(attribute("readonly", in: idInput), "Non-PK column named `id` must remain editable when primaryKey is `year`")
+
+    // Nullable non-PK `note` (currently NULL) renders checked `_null_note` checkbox.
+    let nullNoteCheckbox = try XCTUnwrap(
+      all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_note" }
+    )
+    XCTAssertEqual(attribute("type", in: nullNoteCheckbox), "checkbox")
+    XCTAssertEqual(attribute("value", in: nullNoteCheckbox), "1")
+    XCTAssertNotNil(attribute("checked", in: nullNoteCheckbox))
+
+    // Nullable non-PK `empty_note` (currently "") renders UNCHECKED `_null_empty_note` checkbox.
+    let emptyNoteCheckbox = try XCTUnwrap(
+      all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_empty_note" }
+    )
+    XCTAssertEqual(attribute("type", in: emptyNoteCheckbox), "checkbox")
+    XCTAssertNil(attribute("checked", in: emptyNoteCheckbox))
+
+    // Non-nullable `source_url` and PK `year` must NOT render `_null_*` checkboxes.
+    XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_source_url" })
+    XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_year" })
+  }
+
+  // MARK: - ADMIN-04: Fetch mutation response validation rejects HTML redirects & unexpected 2xx
+
+  func testAdminFetchResponseCheckAcceptsOnlyStrictJSONContractOr204() {
+    // Moderation responses
+    XCTAssertTrue(AdminFetchResponseCheck.isModerationSuccess(status: 204, body: ""))
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"00000000-0000-0000-0000-000000000001","status":"suspended","succeeded":true}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: "<!DOCTYPE html><html><head><title>Sign in</title></head><body>status userID</body></html>"
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"00000000-0000-0000-0000-000000000001","status":"failed","succeeded":false}"#
+      )
+    )
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "{}"))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 303, body: ""))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 401, body: #"{"error":true}"#))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 403, body: #"{"error":true}"#))
+
+    // Row deletion responses
+    XCTAssertTrue(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 204, body: ""))
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: "<!DOCTYPE html><html><body>Verify authentication deletedCount</body></html>"
+      )
+    )
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: "{}"))
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 401, body: #"{"deletedCount":1}"#))
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 403, body: #"{"deletedCount":1}"#))
+  }
+}

@@ -1,3 +1,29 @@
+import EmbeddedSwiftUtilities
+
+/// Strict response validation for async Admin Console `fetch()` mutations so an
+/// auth/MFA redirect followed to an HTML sign-in page (HTTP 200) is never
+/// treated as a successful write.
+internal enum AdminFetchResponseCheck {
+  static func isModerationSuccess(status: Int, body: String) -> Bool {
+    if status == 204 { return true }
+    guard status == 200 else { return false }
+    let trimmed = stringTrim(body)
+    guard stringStartsWith(trimmed, "{") else { return false }
+    guard stringContains(trimmed, "\"status\""), stringContains(trimmed, "\"userID\"") else {
+      return false
+    }
+    return !stringContains(trimmed, "\"succeeded\":false")
+  }
+
+  static func isDeleteRowsSuccess(status: Int, body: String) -> Bool {
+    if status == 204 { return true }
+    guard status == 200 else { return false }
+    let trimmed = stringTrim(body)
+    guard stringStartsWith(trimmed, "{") else { return false }
+    return stringContains(trimmed, "\"deletedCount\"")
+  }
+}
+
 #if SERVER
   import CSSBuilder
   import DesignTokens
@@ -12,6 +38,7 @@
     let columns: [String]
     let rowData: [String: String]
     let rowID: String
+    let nullColumns: Set<String>
     let config: TableBrowserConfig
 
     /// - Parameters:
@@ -19,18 +46,21 @@
     ///   - columns: Column order for display.
     ///   - rowData: Column → value map.
     ///   - rowID: Primary key value for this row.
+    ///   - nullColumns: Columns whose database value is SQL `NULL` (distinct from `""`).
     ///   - config: Browser URLs and editability.
     public init(
       tableName: String,
       columns: [String],
       rowData: [String: String],
       rowID: String,
+      nullColumns: Set<String> = [],
       config: TableBrowserConfig = TableBrowserConfig()
     ) {
       self.tableName = tableName
       self.columns = columns
       self.rowData = rowData
       self.rowID = rowID
+      self.nullColumns = nullColumns
       self.config = config
     }
 
@@ -78,6 +108,7 @@
         // Field list
         div {
           for column in columns {
+            let isNull = nullColumns.contains(column)
             let value = rowData[column] ?? ""
             let isLong = value.count > 100
             let isJSON = value.hasPrefix("[") || value.hasPrefix("{")
@@ -86,9 +117,12 @@
               div { column }
                 .class("row-detail-field-label")
 
-              if value.isEmpty {
+              if isNull {
                 span { "NULL" }
                   .class("row-detail-null")
+              } else if value.isEmpty {
+                span { "\"\"" }
+                  .class("row-detail-empty")
               } else if isLong || isJSON {
                 pre { value }
                   .class("row-detail-code")
@@ -172,10 +206,16 @@
           color(colorSubtle)
           fontStyle(.italic)
         }
+        descendant(".row-detail-empty") {
+          fontFamily(typographyFontMono)
+          fontSize(fontSizeMedium16)
+          color(colorSubtle)
+        }
         descendant(".row-detail-value") {
           fontFamily(typographyFontMono)
           fontSize(fontSizeMedium16)
           color(colorBase)
+          whiteSpace(.preWrap)
         }
         descendant(".row-detail-code") {
           margin(0)
@@ -198,7 +238,6 @@
 
 #if CLIENT
   import DOMBuilder
-  import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebAPIs
   import WebTypes
@@ -227,6 +266,7 @@
         _ = window.addEventListener("pageshow") { [self] _ in
           self.deleting = false
           deleteBtn.removeAttribute("disabled")
+          deleteBtn.removeAttribute("aria-disabled")
         }
         _ = deleteBtn.addEventListener(.click) { [self] (event: Event) in
           guard !self.deleting, !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(self.rowID) else {
@@ -235,21 +275,33 @@
           if window.confirm("Are you sure you want to delete this row?") {
             self.deleting = true
             deleteBtn.setAttribute("disabled", "disabled")
+            deleteBtn.setAttribute("aria-disabled", "true")
             // A POST, never a link: a GET that deletes can be triggered from
             // another site, which the sign-in cookie (SameSite=Lax) follows.
             let tableURL = "\(self.baseURL)/\(encodeURIComponent(self.tableName))"
             let options = RequestInit(
               method: "POST",
-              headers: [("Content-Type", "application/x-www-form-urlencoded")],
+              headers: [
+                ("Accept", "application/json"),
+                ("X-Requested-With", "fetch"),
+                ("Content-Type", "application/x-www-form-urlencoded"),
+              ],
               body: .text("ids=\(encodeURIComponent(AdminDeletePayload.encode([self.rowID])))")
             )
             window.fetch("\(tableURL)/delete", options) { response in
-              if response.ok {
+              if AdminFetchResponseCheck.isDeleteRowsSuccess(status: response.status, body: response.text) {
                 window.location.href = tableURL
               } else {
                 self.deleting = false
                 deleteBtn.removeAttribute("disabled")
-                window.alert("Could not delete row (HTTP \(response.status)).")
+                deleteBtn.removeAttribute("aria-disabled")
+                if response.status == 401 || response.status == 403 {
+                  window.alert("Authentication or MFA verification is required to delete this row (HTTP \(intToString(response.status))).")
+                } else if response.status >= 200 && response.status < 300 {
+                  window.alert("Could not delete row: unexpected server response (re-authenticate and try again).")
+                } else {
+                  window.alert("Could not delete row (HTTP \(intToString(response.status))).")
+                }
               }
             }
           }

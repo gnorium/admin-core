@@ -383,6 +383,7 @@
       tableEl = usersTable
       _ = window.addEventListener("pageshow") { [self] _ in
         self.inFlight = false
+        self.updateButtonStates()
       }
 
       if let configuredBase = root.getAttribute(data("base-url")), !stringIsEmpty(configuredBase) {
@@ -465,6 +466,9 @@
         : "\(label) \(count) selected users?"
       guard window.confirm(prompt) else { return }
       inFlight = true
+      for button in actionButtons {
+        Self.setDisabled(button, true)
+      }
       runBulkAction(ids: ids, index: 0, action: action, label: label)
     }
 
@@ -474,12 +478,26 @@
         return
       }
       let url = "\(baseURL)/\(encodeURIComponent(ids[index]))/\(encodeURIComponent(action))"
-      window.fetch(url, RequestInit(method: "POST")) { [self] response in
-        if response.ok {
+      let options = RequestInit(
+        method: "POST",
+        headers: [
+          ("Accept", "application/json"),
+          ("X-Requested-With", "fetch"),
+        ]
+      )
+      window.fetch(url, options) { [self] response in
+        if AdminFetchResponseCheck.isModerationSuccess(status: response.status, body: response.text) {
           self.runBulkAction(ids: ids, index: index + 1, action: action, label: label)
         } else {
           self.inFlight = false
-          window.alert("\(label) failed (HTTP \(response.status)).")
+          self.updateButtonStates()
+          if response.status == 401 || response.status == 403 {
+            window.alert("\(label) requires active administrator authentication (HTTP \(intToString(response.status))).")
+          } else if response.status >= 200 && response.status < 300 {
+            window.alert("\(label) failed: unexpected server response (re-authenticate and try again).")
+          } else {
+            window.alert("\(label) failed (HTTP \(intToString(response.status))).")
+          }
           if index > 0 {
             // Earlier users in this batch already changed on the server; reload so the table reflects live state.
             window.location.reload()

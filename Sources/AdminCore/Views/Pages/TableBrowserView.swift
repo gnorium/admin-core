@@ -285,6 +285,7 @@
       .class("table-browser-view")
       .data("table", tableName)
       .data("base-url", config.baseURL)
+      .data("primary-key", config.primaryKey)
       .style {
         selector("&") {
           display(.flex)

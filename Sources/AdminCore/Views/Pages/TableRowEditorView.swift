@@ -11,6 +11,9 @@
     let tableName: String
     let data: FormData
     let columns: [String]
+    let nullColumns: Set<String>
+    let nullableColumns: Set<String>
+    let rowVersion: String
     let admin: AnyModelAdmin?
     let config: TableBrowserConfig
 
@@ -18,18 +21,27 @@
     ///   - tableName: Database table name (display and form routing).
     ///   - data: Current field values (must include id when editing).
     ///   - columns: Column names when not using a ``ModelAdmin``.
+    ///   - nullColumns: Columns whose current database value is SQL `NULL`.
+    ///   - nullableColumns: Columns permitted to be explicitly cleared to SQL `NULL`.
+    ///   - rowVersion: Canonical row revision token checked on submit for optimistic concurrency.
     ///   - admin: Optional model admin for richer field configs.
     ///   - config: Browser URLs and primary key settings.
     public init(
       tableName: String,
       data: FormData,
       columns: [String] = [],
+      nullColumns: Set<String> = [],
+      nullableColumns: Set<String> = [],
+      rowVersion: String = "",
       admin: AnyModelAdmin? = nil,
       config: TableBrowserConfig = TableBrowserConfig()
     ) {
       self.tableName = tableName
       self.data = data
       self.columns = columns
+      self.nullColumns = nullColumns
+      self.nullableColumns = nullableColumns
+      self.rowVersion = rowVersion
       self.admin = admin
       self.config = config
     }
@@ -40,11 +52,17 @@
       columns: [String],
       rowData: [String: String],
       rowID: String,
+      nullColumns: Set<String> = [],
+      nullableColumns: Set<String> = [],
+      rowVersion: String = "",
       config: TableBrowserConfig = TableBrowserConfig()
     ) {
       self.tableName = tableName
       self.data = FormData(id: rowID, values: rowData)
       self.columns = columns
+      self.nullColumns = nullColumns
+      self.nullableColumns = nullableColumns
+      self.rowVersion = rowVersion
       self.admin = nil
       self.config = config
     }
@@ -65,7 +83,8 @@
 
         // Edit form
         form {
-          let primaryKeyColumns = Set([config.primaryKey, "id", "_id"])
+          let primaryKeyColumns: Set<String> =
+            config.primaryKey.isEmpty ? ["_id"] : ["_id", config.primaryKey]
           let systemFields = Set([
             "submission_schema_version", "content_hash", "created_at", "updated_at",
           ])
@@ -78,6 +97,14 @@
               .type(.hidden)
               .name("_id")
               .value(rowID)
+          }
+
+          // Canonical row revision token verified server-side under SELECT ... FOR UPDATE.
+          if admin != nil || !editableColumns.contains("_row_version") {
+            input()
+              .type(.hidden)
+              .name("_row_version")
+              .value(rowVersion)
           }
 
           // Fields
@@ -106,13 +133,37 @@
           } else {
             // Raw mode—loop through columns
             for column in editableColumns {
-              let value = data.values[column] ?? (column == "_id" ? rowID : "")
-              Self.renderRawFieldGroup(
-                labelText: column,
-                name: column,
-                value: value,
-                readOnly: primaryKeyColumns.contains(column)
-              )
+              let isPrimaryKey = primaryKeyColumns.contains(column)
+              let isNull = nullColumns.contains(column)
+              let value = isNull ? "" : (data.values[column] ?? (column == "_id" ? rowID : ""))
+              let showsNullToggle = nullableColumns.contains(column) && !isPrimaryKey
+              if showsNullToggle {
+                div {
+                  Self.renderRawFieldGroup(
+                    labelText: column,
+                    name: column,
+                    value: value,
+                    readOnly: isPrimaryKey
+                  )
+                  CheckboxView(
+                    id: "field-\(column)-null",
+                    name: "_null_\(column)",
+                    value: "1",
+                    checked: isNull,
+                    class: "table-editor-null-toggle"
+                  ) {
+                    "Set NULL"
+                  }
+                }
+                .class("table-editor-field-block")
+              } else {
+                Self.renderRawFieldGroup(
+                  labelText: column,
+                  name: column,
+                  value: value,
+                  readOnly: isPrimaryKey
+                )
+              }
             }
           }
 
@@ -169,6 +220,14 @@
           display(.flex)
           flexDirection(.column)
           gap(spacing24)
+        }
+        descendant(".table-editor-field-block") {
+          display(.flex)
+          flexDirection(.column)
+          gap(spacing8)
+        }
+        descendant(".table-editor-null-toggle") {
+          alignSelf(.flexStart)
         }
         descendant(".form-actions") {
           width(perc(100))
