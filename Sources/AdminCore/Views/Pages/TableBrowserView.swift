@@ -295,6 +295,7 @@
           display(.flex)
           flexDirection(.column)
           gap(spacing8)
+          minWidth(0)
           paddingBlockEnd(spacing24)
           borderBlockEnd(borderWidthBase, .solid, borderColorSubtle)
         }
@@ -303,6 +304,7 @@
           fontSize(fontSizeXXLarge24)
           color(colorBase)
           margin(0)
+          overflowWrap(.anywhere)
         }
         descendant(".table-browser-subtitle") {
           fontFamily(typographyFontSans)
