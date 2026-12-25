@@ -101,7 +101,7 @@
         .style {
           selector(".index-empty-title") {
             fontSize(fontSizeLarge18)
-            fontWeight(600)
+            fontWeight(fontWeightSemiBold)
           }
           selector(".index-empty-description") {
             color(colorSubtle)

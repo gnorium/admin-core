@@ -117,7 +117,7 @@
           display(.flex)
           justifyContent(.spaceBetween)
           alignItems(.center)
-          borderBottom(borderWidthBase, borderStyleBase, borderColorBase)
+          borderBottom(borderWidthBase, borderStyleBase, borderColorSubtle)
         }
         selector(".navbar-brand-wrapper") {
           display(.flex)
@@ -148,7 +148,7 @@
         }
         selector(".navbar-username") {
           fontSize(fontSizeMedium16)
-          fontWeight(600)
+          fontWeight(fontWeightSemiBold)
           color(colorBase)
         }
         selector(".ellipsis-section") {
@@ -165,7 +165,7 @@
         }
         selector(".ellipsis-divider") {
           height(px(1))
-          backgroundColor(borderColorBase)
+          backgroundColor(borderColorSubtle)
         }
         selector(".ellipsis-menu-link") {
           textDecoration(.none)

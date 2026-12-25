@@ -118,7 +118,7 @@
           justifyContent(.spaceBetween)
           alignItems(.flexStart)
           paddingBlockEnd(spacing24)
-          borderBlockEnd(borderWidthBase, .solid, borderColorBase)
+          borderBlockEnd(borderWidthBase, .solid, borderColorSubtle)
         }
         descendant(".row-detail-heading") {
           display(.flex)
@@ -154,7 +154,7 @@
           flexDirection(.column)
           gap(spacing8)
           paddingBlock(spacing16)
-          borderBlockEnd(borderWidthBase, .solid, borderColorBase)
+          borderBlockEnd(borderWidthBase, .solid, borderColorSubtle)
           minWidth(0)
           overflowWrap(.anywhere)
         }
@@ -181,7 +181,7 @@
           margin(0)
           padding(spacing12)
           backgroundColor(backgroundColorNeutralSubtle)
-          border(borderWidthBase, .solid, borderColorBase)
+          border(borderWidthBase, .solid, borderColorSubtle)
           borderRadius(borderRadiusBase)
           fontFamily(typographyFontMono)
           fontSize(fontSizeMedium16)

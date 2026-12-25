@@ -64,7 +64,11 @@
             let editableColumns = columns.filter { !systemFields.contains($0) }
 
             for column in editableColumns {
-              renderFieldGroup(labelText: column, name: column, value: data.values[column] ?? "")
+              TableRowEditorView.renderRawFieldGroup(
+                labelText: column,
+                name: column,
+                value: data.values[column] ?? ""
+              )
             }
           }
 
@@ -103,7 +107,7 @@
           flexDirection(.column)
           gap(spacing8)
           paddingBottom(spacing24)
-          borderBottom(borderWidthBase, .solid, borderColorBase)
+          borderBottom(borderWidthBase, .solid, borderColorSubtle)
         }
         descendant(".table-editor-title") {
           fontFamily(typographyFontSans)
@@ -127,7 +131,7 @@
           width(perc(100))
           gap(spacing16)
           paddingTop(spacing24)
-          borderTop(borderWidthBase, .solid, borderColorBase)
+          borderTop(borderWidthBase, .solid, borderColorSubtle)
         }
         descendant(".field-group label") {
           display(.block)
@@ -136,33 +140,6 @@
           fontWeight(fontWeightSemiBold)
           color(colorBase)
           marginBottom(spacing8)
-        }
-      }
-    }
-
-    @HTMLBuilder
-    private func renderFieldGroup(labelText: String, name: String, value: String) -> [DOM.Node] {
-      let isLongText = value.count > 100 || name == "content" || name == "description"
-      let isJSON = value.hasPrefix("[") || value.hasPrefix("{")
-      FieldView(id: "field-\(name)") {
-        labelText
-      } input: {
-        if isLongText || isJSON {
-          TextAreaView(
-            id: "field-\(name)",
-            name: name,
-            placeholder: labelText,
-            value: value,
-            rows: isJSON ? 8 : 12,
-            autosize: true
-          )
-        } else {
-          TextInputView(
-            id: "field-\(name)",
-            name: name,
-            placeholder: labelText,
-            value: value
-          )
         }
       }
     }

@@ -27,50 +27,48 @@
           h1 { "Create Admin Account" }
             .class("register-title")
 
-          if let error = errorMessage {
-            div { error }
-              .class("register-error")
+          div {
+            if let error = errorMessage {
+              div { error }
+                .class("register-error")
+            }
+
+            form {
+              div {
+                FieldView(id: "username") {
+                  "Username"
+                } input: {
+                  TextInputView(
+                    id: "username", name: "username", placeholder: "Username", required: true)
+                }
+
+                FieldView(id: "email") {
+                  "Email Address"
+                } input: {
+                  TextInputView(
+                    id: "email", name: "email", placeholder: "Email address", type: .email,
+                    required: true)
+                }
+
+                FieldView(id: "password") {
+                  "Password"
+                } input: {
+                  TextInputView(
+                    id: "password", name: "password", placeholder: "Choose a strong password",
+                    type: .password, required: true)
+                }
+              }
+              .class("register-fields")
+
+              ButtonView(
+                label: "Complete Registration", icon: IconView(icon: { s in UserPlusIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, type: .submit,
+                fullWidth: true)
+            }
+            .class("admin-register-form")
+            .action("\(baseRoute)/register/\(AdminPathEncoding.segment(token))")
+            .method(.post)
           }
-
-          form {
-            div {
-              FieldView(id: "username") {
-                "Username"
-              } input: {
-                TextInputView(
-                  id: "username", name: "username", placeholder: "Username", required: true)
-              }
-            }
-            .class("register-field register-field-standard")
-
-            div {
-              FieldView(id: "email") {
-                "Email Address"
-              } input: {
-                TextInputView(
-                  id: "email", name: "email", placeholder: "Email address", type: .email,
-                  required: true)
-              }
-            }
-            .class("register-field register-field-standard")
-
-            div {
-              FieldView(id: "password") {
-                "Password"
-              } input: {
-                TextInputView(
-                  id: "password", name: "password", placeholder: "Choose a strong password",
-                  type: .password, required: true)
-              }
-            }
-            .class("register-field register-field-last")
-
-            ButtonView(
-              label: "Complete Registration", icon: IconView(icon: { s in UserPlusIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, type: .submit,
-              fullWidth: true)
-          }
-          .action("\(baseRoute)/register/\(AdminPathEncoding.segment(token))")
-          .method(.post)
+          .class("register-body")
         }
         .class("register-card")
       }
@@ -84,33 +82,48 @@
           fontFamily(typographyFontSans)
         }
         descendant(".register-card") {
+          display(.flex)
+          flexDirection(.column)
+          gap(spacing32)
           width(perc(100))
           maxWidth(px(480))
           padding(spacing48)
           backgroundColor(backgroundColorBase)
-          border(borderWidthBase, .solid, borderColorBase)
+          border(borderWidthBase, .solid, borderColorSubtle)
           borderRadius(borderRadiusBase)
         }
         descendant(".register-title") {
           fontSize(fontSizeXXLarge24)
-          marginBottom(spacing32)
+          margin(0)
           textAlign(.center)
           fontFamily(typographyFontSans)
-          fontWeight(600)
+          fontWeight(fontWeightSemiBold)
           color(colorBase)
+        }
+        descendant(".register-body") {
+          display(.flex)
+          flexDirection(.column)
+          gap(spacing24)
         }
         descendant(".register-error") {
           color(colorRed)
           backgroundColor(backgroundColorRedSubtle)
           padding(spacing16)
           borderRadius(borderRadiusBase)
-          marginBottom(spacing24)
           textAlign(.center)
           fontSize(fontSizeMedium16)
-          fontWeight(500)
+          fontWeight(fontWeightNormal)
         }
-        descendant(".register-field-standard") { marginBottom(spacing24) }
-        descendant(".register-field-last") { marginBottom(spacing32) }
+        descendant(".admin-register-form") {
+          display(.flex)
+          flexDirection(.column)
+          gap(spacing32)
+        }
+        descendant(".register-fields") {
+          display(.flex)
+          flexDirection(.column)
+          gap(spacing24)
+        }
       }
 
     }

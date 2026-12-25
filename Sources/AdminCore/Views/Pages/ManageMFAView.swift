@@ -90,7 +90,7 @@
         }
         selector("& .manage-mfa-section + .manage-mfa-section") {
           paddingBlockStart(spacing24)
-          borderBlockStart(borderWidthBase, .solid, borderColorBase)
+          borderBlockStart(borderWidthBase, .solid, borderColorSubtle)
         }
         descendant(".manage-mfa-form") {
           display(.flex)

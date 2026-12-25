@@ -91,7 +91,7 @@
           width(perc(100))
           maxWidth(px(480))
           backgroundColor(backgroundColorBase)
-          border(borderWidthBase, borderStyleBase, borderColorBase)
+          border(borderWidthBase, borderStyleBase, borderColorSubtle)
           borderRadius(borderRadiusBase)
           padding(spacing40)
         }
@@ -138,7 +138,7 @@
           color(colorSubtle)
           textDecoration(.none)
           fontFamily(typographyFontSans)
-          fontWeight(500)
+          fontWeight(fontWeightNormal)
           pseudoClass(.hover) { color(colorBase) }
         }
       }

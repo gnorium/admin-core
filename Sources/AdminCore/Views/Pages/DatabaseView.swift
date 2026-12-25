@@ -109,7 +109,7 @@
           flexDirection(.column)
           gap(spacing8)
           paddingBlockEnd(spacing24)
-          borderBlockEnd(borderWidthBase, .solid, borderColorBase)
+          borderBlockEnd(borderWidthBase, .solid, borderColorSubtle)
         }
         descendant(".database-title") {
           margin(0)

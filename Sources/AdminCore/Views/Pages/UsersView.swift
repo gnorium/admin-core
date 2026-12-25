@@ -229,7 +229,7 @@
           flexDirection(.column)
           gap(spacing8)
           paddingBottom(spacing32)
-          borderBottom(borderWidthBase, .solid, borderColorBase)
+          borderBottom(borderWidthBase, .solid, borderColorSubtle)
         }
         descendant(".users-title") {
           fontFamily(typographyFontSans)
@@ -271,7 +271,7 @@
         descendant(".users-stat") {
           padding(spacing16)
           backgroundColor(backgroundColorBase)
-          border(borderWidthBase, .solid, borderColorBase)
+          border(borderWidthBase, .solid, borderColorSubtle)
           borderRadius(borderRadiusBase)
         }
         descendant(".users-stat-label") {

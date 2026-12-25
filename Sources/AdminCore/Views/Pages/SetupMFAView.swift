@@ -116,7 +116,7 @@
           width(.fitContent)
           padding(spacing16)
           backgroundColor(backgroundColorBaseFixed)
-          border(borderWidthBase, .solid, borderColorBase)
+          border(borderWidthBase, .solid, borderColorSubtle)
           borderRadius(borderRadiusBase)
         }
         descendant(".setup-mfa-qr-code img") { display(.block) }

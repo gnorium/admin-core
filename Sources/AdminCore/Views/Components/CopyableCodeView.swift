@@ -28,7 +28,7 @@
       div {
         CodeView(text, language: "plaintext", showLineNumbers: false)
         ButtonView(
-          weight: .quiet, size: .medium, iconOnly: true, ariaLabel: copyLabel, class: "copyable-code-copy",
+          weight: .plain, size: .medium, iconOnly: true, ariaLabel: copyLabel, class: "copyable-code-copy",
           data: [("copied", "false"), ("copy-label", copyLabel)]
         ) {
           span { CopyIconView(size: ButtonView.ButtonSize.medium.iconSize) }
@@ -46,7 +46,7 @@
           gap(spacing8)
           // 8 on every side, round the code and its medium copy button.
           padding(spacing8)
-          border(borderWidthBase, .solid, borderColorBase)
+          border(borderWidthBase, .solid, borderColorSubtle)
           borderRadius(borderRadiusBase)
         }
         descendant(".code-view") {

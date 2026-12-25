@@ -98,7 +98,7 @@
         }
         descendant(".verify-mfa-recovery-form") {
           paddingBlockStart(spacing24)
-          borderBlockStart(borderWidthBase, .solid, borderColorBase)
+          borderBlockStart(borderWidthBase, .solid, borderColorSubtle)
         }
       }
     }

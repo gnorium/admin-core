@@ -65,29 +65,54 @@
 
         // Edit form
         form {
-          // Hidden field for row ID
-          input()
-            .type(.hidden)
-            .name("_id")
-            .value(rowID)
+          let primaryKeyColumns = Set([config.primaryKey, "id", "_id"])
+          let systemFields = Set([
+            "submission_schema_version", "content_hash", "created_at", "updated_at",
+          ])
+          let editableColumns = columns.filter { !systemFields.contains($0) }
+
+          // Hidden field for row ID (omitted only if raw mode already renders a
+          // read-only `_id` column so `_id` is never duplicated in form data).
+          if admin != nil || !editableColumns.contains("_id") {
+            input()
+              .type(.hidden)
+              .name("_id")
+              .value(rowID)
+          }
 
           // Fields
           if let admin = admin {
             for field in admin.editFields {
+              let effectiveField =
+                primaryKeyColumns.contains(field.name) && !field.readOnly
+                ? FieldConfig(
+                  name: field.name,
+                  label: field.label,
+                  fieldType: field.fieldType,
+                  required: field.required,
+                  helpText: field.helpText,
+                  placeholder: field.placeholder,
+                  options: field.options,
+                  slugSource: field.slugSource,
+                  defaultValue: field.defaultValue,
+                  readOnly: true
+                )
+                : field
               AdminFieldRenderer.render(
-                field,
+                effectiveField,
                 value: data.values[field.name] ?? field.defaultValue ?? ""
               )
             }
           } else {
             // Raw mode—loop through columns
-            let systemFields = Set([
-              "submission_schema_version", "content_hash", "created_at", "updated_at",
-            ])
-            let editableColumns = columns.filter { !systemFields.contains($0) }
-
             for column in editableColumns {
-              renderFieldGroup(labelText: column, name: column, value: data.values[column] ?? "")
+              let value = data.values[column] ?? (column == "_id" ? rowID : "")
+              Self.renderRawFieldGroup(
+                labelText: column,
+                name: column,
+                value: value,
+                readOnly: primaryKeyColumns.contains(column)
+              )
             }
           }
 
@@ -125,7 +150,7 @@
           flexDirection(.column)
           gap(spacing8)
           paddingBlockEnd(spacing24)
-          borderBlockEnd(borderWidthBase, .solid, borderColorBase)
+          borderBlockEnd(borderWidthBase, .solid, borderColorSubtle)
         }
         descendant(".table-editor-title") {
           fontFamily(typographyFontSans)
@@ -149,27 +174,47 @@
           width(perc(100))
           gap(spacing16)
           paddingBlockStart(spacing24)
-          borderBlockStart(borderWidthBase, .solid, borderColorBase)
+          borderBlockStart(borderWidthBase, .solid, borderColorSubtle)
         }
       }
     }
 
-    /// One column's field: its name as the label (and the placeholder); a
-    /// long or JSON value in a text area.
+    /// Whether a raw-mode table column should render in a `TextAreaView`:
+    /// values that are long, contain line breaks (which `<input type="text">`
+    /// silently strips), look like JSON, or belong to long-text columns.
+    internal static func usesTextArea(column name: String, value: String) -> Bool {
+      value.count > 100
+        || value.contains("\n")
+        || value.contains("\r")
+        || name == "content"
+        || name == "description"
+        || value.hasPrefix("[")
+        || value.hasPrefix("{")
+    }
+
+    /// One column's field shared by ``TableRowEditorView`` and
+    /// ``TableRowCreatorView``: its name as the label (and the placeholder); a
+    /// long, multiline, or JSON value in a text area.
     @HTMLBuilder
-    private func renderFieldGroup(labelText: String, name: String, value: String) -> [DOM.Node] {
+    internal static func renderRawFieldGroup(
+      labelText: String,
+      name: String,
+      value: String,
+      readOnly: Bool = false
+    ) -> [DOM.Node] {
       let isLongText = value.count > 100 || name == "content" || name == "description"
       let isJSON = value.hasPrefix("[") || value.hasPrefix("{")
       FieldView(id: "field-\(name)") {
         labelText
       } input: {
-        if isLongText || isJSON {
+        if usesTextArea(column: name, value: value) {
           TextAreaView(
             id: "field-\(name)",
             name: name,
             placeholder: labelText,
             value: value,
-            rows: isJSON ? 8 : 12,
+            readonly: readOnly,
+            rows: isJSON ? 8 : (isLongText ? 12 : 4),
             autosize: true
           )
         } else {
@@ -177,7 +222,8 @@
             id: "field-\(name)",
             name: name,
             placeholder: labelText,
-            value: value
+            value: value,
+            readonly: readOnly
           )
         }
       }
