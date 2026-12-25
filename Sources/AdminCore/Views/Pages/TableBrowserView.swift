@@ -47,6 +47,67 @@
     }
   }
 
+  /// Shared identity validation and DOM sanitizing for admin data tables.
+  internal enum AdminTableIdentity {
+    /// Returns `raw` when it is a non-empty, non-whitespace identifier; otherwise `nil`.
+    /// Never substitutes a row index.
+    static func validRowID(_ raw: String?) -> String? {
+      guard let raw, !raw.isEmpty, !raw.allSatisfy(\.isWhitespace) else {
+        return nil
+      }
+      return raw
+    }
+
+    /// Removes selection inputs and `data-row-id` from rows marked
+    /// `data-row-actionable="false"` while keeping the selection cell so
+    /// remaining columns stay aligned with `<thead>`.
+    static func stripUnactionableRowControls(in node: DOM.Node) {
+      if let fragment = node as? DOM.DocumentFragment {
+        for child in fragment.children {
+          stripUnactionableRowControls(in: child)
+        }
+        return
+      }
+      guard let element = node as? DOM.Element else { return }
+      if element.tag == "tr", attribute("data-row-actionable", in: element) == "false" {
+        element.attributes.removeAll { $0.0 == "data-row-id" }
+        for child in element.children {
+          clearSelectionContainer(in: child)
+        }
+        return
+      }
+      for child in element.children {
+        stripUnactionableRowControls(in: child)
+      }
+    }
+
+    private static func clearSelectionContainer(in node: DOM.Node) {
+      if let fragment = node as? DOM.DocumentFragment {
+        for child in fragment.children {
+          clearSelectionContainer(in: child)
+        }
+        return
+      }
+      guard let element = node as? DOM.Element else { return }
+      if hasClass("table-selection-container", in: element) {
+        element.children = []
+        return
+      }
+      for child in element.children {
+        clearSelectionContainer(in: child)
+      }
+    }
+
+    private static func attribute(_ name: String, in element: DOM.Element) -> String? {
+      element.attributes.first(where: { $0.0 == name })?.1
+    }
+
+    private static func hasClass(_ className: String, in element: DOM.Element) -> Bool {
+      guard let classes = attribute("class", in: element) else { return false }
+      return classes.split(whereSeparator: \.isWhitespace).contains(Substring(className))
+    }
+  }
+
   /// Paginated browser for a single database table (columns + rows).
   ///
   /// Pair with `TableBrowserHydration` on the WASM client for selection-driven bulk actions.
@@ -98,14 +159,78 @@
           TableView.Column(id: column, label: column, width: px(150))
         }
 
-      let tableRows: [TableView.Row] = rows.enumerated().map { (index, row) in
-        let rowID = row.cells[config.primaryKey] ?? "\(index)"
+      let encodedTable = AdminPathEncoding.segment(tableName)
+      let canBuildDetailURL = !config.baseURL.isEmpty && !tableName.isEmpty
+      let resolvedRowIDs: [String?] = rows.map { row in
+        guard !config.primaryKey.isEmpty else { return nil }
+        return AdminTableIdentity.validRowID(row.cells[config.primaryKey])
+      }
+      let hasActionableRows = resolvedRowIDs.contains { $0 != nil }
+      let canEditRows = config.editable && hasActionableRows
+
+      let tableRows: [TableView.Row] = zip(rows.enumerated(), resolvedRowIDs).map { entry, rowID in
+        let (index, row) = entry
         var cells: [String: String] = ["#": "\((currentPage - 1) * perPage + index + 1)"]
         for column in columns {
           cells[column] = row.cells[column] ?? ""
         }
-        return TableView.Row(id: rowID, cells: cells)
+        let detailURL: String? =
+          if let rowID, canBuildDetailURL {
+            "\(config.baseURL)/\(encodedTable)/\(AdminPathEncoding.segment(rowID))"
+          } else {
+            nil
+          }
+        return TableView.Row(
+          id: rowID ?? "",
+          cells: cells,
+          url: detailURL,
+          dataAttributes: rowID == nil ? [TableView.AttributePair("row-actionable", "false")] : []
+        )
       }
+
+      let tableNode = TableView(
+        captionContent: tableName,
+        hideCaption: true,
+        columns: tableColumns,
+        data: tableRows,
+        selectionMode: canEditRows ? .multiple : nil,
+        class: "table-browser-data"
+      ) {
+        // Action toolbar
+        if canEditRows {
+          div {
+            span { "0 selected" }
+              .class("selection-count")
+
+            ButtonGroupView(
+              buttons: [
+                .init(
+                  value: "edit", label: "Edit",
+                  icon: IconView(
+                    icon: { s in PencilIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize
+                  ).build(),
+                  disabled: true, size: .large, class: "action-edit"),
+                .init(
+                  value: "delete", label: "Delete",
+                  icon: IconView(
+                    icon: { s in Trash2IconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize
+                  ).build(),
+                  disabled: true, size: .large, class: "action-delete"),
+              ],
+              class: "action-buttons"
+            )
+          }
+          .class("table-action-toolbar")
+          .data("primary-key", config.primaryKey)
+        }
+      } emptyState: {
+        div { "No data" }
+          .class("table-browser-empty-title")
+        div { "This table has no rows" }
+          .class("table-browser-empty-description")
+      }
+      .build()
+      AdminTableIdentity.stripUnactionableRowControls(in: tableNode)
 
       return section {
         // Header
@@ -118,52 +243,12 @@
         }
         .class("table-browser-header")
 
-        TableView(
-          captionContent: tableName,
-          hideCaption: true,
-          columns: tableColumns,
-          data: tableRows,
-          selectionMode: config.editable ? .multiple : nil,
-          class: "table-browser-data"
-        ) {
-          // Action toolbar
-          if config.editable {
-            div {
-              span { "0 selected" }
-                .class("selection-count")
-
-              ButtonGroupView(
-                buttons: [
-                  .init(
-                    value: "edit", label: "Edit",
-                    icon: IconView(
-                      icon: { s in PencilIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize
-                    ).build(),
-                    disabled: true, size: .large, class: "action-edit"),
-                  .init(
-                    value: "delete", label: "Delete",
-                    icon: IconView(
-                      icon: { s in Trash2IconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize
-                    ).build(),
-                    disabled: true, size: .large, class: "action-delete"),
-                ],
-                class: "action-buttons"
-              )
-            }
-            .class("table-action-toolbar")
-            .data("primary-key", config.primaryKey)
-          }
-        } emptyState: {
-          div { "No data" }
-            .class("table-browser-empty-title")
-          div { "This table has no rows" }
-            .class("table-browser-empty-description")
-        }
+        tableNode
 
         // Delete is a POST, never a link: a GET that deletes could be set off
         // from another site, which the sign-in cookie (SameSite=Lax) follows.
         // The dialog asks first; its Delete sends the form.
-        if config.editable {
+        if canEditRows {
           form {
             input()
               .type(.hidden)
@@ -179,14 +264,13 @@
                 .class("table-browser-delete-note")
             }
           }
-          .action("\(config.baseURL)/\(AdminPathEncoding.segment(tableName))/delete")
+          .action("\(config.baseURL)/\(encodedTable)/delete")
           .method(.post)
           .class("table-browser-delete-form")
         }
 
         // Pagination
         if totalPages > 1 {
-          let encodedTable = AdminPathEncoding.segment(tableName)
           PaginationView(
             currentPage: currentPage,
             totalPages: totalPages,
@@ -244,7 +328,7 @@
           marginBlockEnd(spacing8)
         }
         descendant(".table-browser-empty-description") { color(colorSubtle) }
-        descendant(".table-browser-data .table-row") { cursor(.pointer) }
+        descendant(".table-browser-data .table-row-link") { cursor(.pointer) }
         // No box of its own: the dialog is an overlay, so the form takes no
         // place (and no gap) in the page's column.
         descendant(".table-browser-delete-form") { display(.contents) }
@@ -270,8 +354,17 @@
 
   /// Client hydration for ``TableBrowserView`` (bulk actions, row navigation, selection count).
   enum AdminDeletePayload {
+    static func isValidID(_ id: String) -> Bool {
+      !stringIsEmpty(stringTrim(id))
+    }
+
+    static func sanitize(_ ids: [String]) -> [String] {
+      ids.filter { isValidID($0) }
+    }
+
     static func encode(_ ids: [String]) -> String {
-      let quoted = ids.map { stringJoin(["\"", jsonEscapeString($0), "\""], separator: "") }
+      let valid = sanitize(ids)
+      let quoted = valid.map { stringJoin(["\"", jsonEscapeString($0), "\""], separator: "") }
       return stringJoin(["[", stringJoin(quoted, separator: ","), "]"], separator: "")
     }
   }
@@ -325,22 +418,17 @@
       }
 
       // Listen for selection changes from TableView; read checkbox values directly
-      // so primary keys containing commas are preserved intact.
+      // so primary keys containing commas are preserved intact, and ignore missing/empty IDs.
       _ = tableView.addEventListener("table-selection-change") { [self] (_: Event) in
-        let checkboxes = tableView.querySelectorAll("input[name='row-selection']")
-        self.selectedRowIDs = checkboxes.compactMap { el in
-          guard let input = el as? HTML.HTMLInputElement, input.checked, !stringIsEmpty(input.value) else {
-            return nil
-          }
-          return input.value
-        }
+        self.selectedRowIDs = self.collectSelectedRowIDs(in: tableView)
         self.updateButtonStates()
       }
 
       // Edit button
       if let editBtn = editButton {
-        _ = editBtn.addEventListener(.click) { [self] (event: Event) in
-          guard self.selectedRowIDs.count == 1, let rowID = self.selectedRowIDs.first,
+        _ = editBtn.addEventListener(.click) { [self] (_: Event) in
+          let validIDs = AdminDeletePayload.sanitize(self.selectedRowIDs)
+          guard validIDs.count == 1, let rowID = validIDs.first,
             !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName)
           else {
             return
@@ -357,16 +445,23 @@
         let dialog = form.querySelector(".table-browser-delete-dialog")
       {
         let close: @Sendable () -> Void = { DialogView.close(dialog) }
-        _ = deleteBtn.addEventListener(.click) { [self] (event: Event) in
-          guard !self.selectedRowIDs.isEmpty else { return }
-          let count = self.selectedRowIDs.count
-          (ids as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encode(self.selectedRowIDs)
+        _ = deleteBtn.addEventListener(.click) { [self] (_: Event) in
+          let validIDs = AdminDeletePayload.sanitize(self.selectedRowIDs)
+          guard !validIDs.isEmpty else { return }
+          let count = validIDs.count
+          (ids as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encode(validIDs)
           dialog.querySelector(".dialog-header-title")?.textContent =
             count == 1 ? "Delete 1 row?" : "Delete \(count) rows?"
           DialogView.showModal(dialog, opener: deleteBtn)
         }
         _ = dialog.addEventListener("dialog-primary") { [self] _ in
           guard !self.deleting else { return }
+          let validIDs = AdminDeletePayload.sanitize(self.selectedRowIDs)
+          guard !validIDs.isEmpty else {
+            close()
+            return
+          }
+          (ids as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encode(validIDs)
           self.deleting = true
           close()
           (form as? HTML.HTMLFormElement)?.submit()
@@ -376,10 +471,17 @@
         }
       }
 
-      // Clickable rows—navigate to row detail view
-      let rows = tableView.querySelectorAll(".table-row")
+      // Whole-row pointer convenience when TableHydration hasn't already bound `tr[data-url]`.
+      // Actionable rows carry an encoded `data-url` and a native first-cell link; keyless rows do not.
+      let rows = tableView.querySelectorAll("tr.table-row[data-url]:not([data-url=''])")
       for row in rows {
-        _ = row.addEventListener(.click) { [self] (event: Event) in
+        guard !stringEquals(row.getAttribute(data("table-row-bound")) ?? "", "true"),
+          !stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
+        else {
+          continue
+        }
+        row.setAttribute(data("table-row-bound"), "true")
+        _ = row.addEventListener(.click) { (event: Event) in
           if event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
             || event.button != 0
           {
@@ -392,18 +494,34 @@
           {
             return
           }
-          if let rowID = row.getAttribute("data-row-id"),
-            !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(rowID)
-          {
-            window.location.href =
-              "\(self.baseURL)/\(encodeURIComponent(self.tableName))/\(encodeURIComponent(rowID))"
+          if let url = row.getAttribute(data("url")), !stringIsEmpty(url), LinkView.isSafeURL(url) {
+            window.location.href = url
           }
         }
       }
     }
 
+    private func collectSelectedRowIDs(in tableView: DOM.Element) -> [String] {
+      let checkboxes = tableView.querySelectorAll("input[name='row-selection']")
+      return checkboxes.compactMap { el in
+        guard let input = el as? HTML.HTMLInputElement, input.checked else {
+          return nil
+        }
+        if let row = input.closest("tr"),
+          stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
+        {
+          return nil
+        }
+        let id = input.value
+        guard AdminDeletePayload.isValidID(id) else {
+          return nil
+        }
+        return id
+      }
+    }
+
     private func updateButtonStates() {
-      let count = selectedRowIDs.count
+      let count = AdminDeletePayload.sanitize(selectedRowIDs).count
 
       // Re-query within this table browser instance to keep multi-instance isolation.
       let countEl = rootEl?.querySelector(".selection-count") ?? selectionCountEl

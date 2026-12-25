@@ -99,15 +99,15 @@
           flexDirection(.column)
           gap(spacing24)
           maxWidth(px(1000))
-          margin(0, .auto)
+          marginInline(.auto)
           padding(spacing24)
         }
         descendant(".table-editor-header") {
           display(.flex)
           flexDirection(.column)
           gap(spacing8)
-          paddingBottom(spacing24)
-          borderBottom(borderWidthBase, .solid, borderColorSubtle)
+          paddingBlockEnd(spacing24)
+          borderBlockEnd(borderWidthBase, .solid, borderColorSubtle)
         }
         descendant(".table-editor-title") {
           fontFamily(typographyFontSans)
@@ -130,16 +130,8 @@
         descendant(".form-actions") {
           width(perc(100))
           gap(spacing16)
-          paddingTop(spacing24)
-          borderTop(borderWidthBase, .solid, borderColorSubtle)
-        }
-        descendant(".field-group label") {
-          display(.block)
-          fontFamily(typographyFontSans)
-          fontSize(fontSizeMedium16)
-          fontWeight(fontWeightSemiBold)
-          color(colorBase)
-          marginBottom(spacing8)
+          paddingBlockStart(spacing24)
+          borderBlockStart(borderWidthBase, .solid, borderColorSubtle)
         }
       }
     }

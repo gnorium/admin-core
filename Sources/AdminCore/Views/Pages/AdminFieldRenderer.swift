@@ -54,7 +54,8 @@
         let items: [MenuItemView.MenuItemData] = (field.options ?? []).map { optionValue, optionLabel in
           MenuItemView.MenuItemData(value: optionValue, label: optionLabel)
         }
-        FieldView(id: fieldID, optional: !field.required) {
+        let hasHelpText = !(field.helpText?.isEmpty ?? true)
+        let fieldNode = FieldView(id: fieldID, optional: !field.required) {
           field.label
         } input: {
           SelectView(
@@ -70,6 +71,13 @@
             help
           }
         }
+        .build()
+        wiredSelectField(
+          fieldNode,
+          fieldID: fieldID,
+          helpTextID: hasHelpText ? "\(fieldID)-help-text" : nil,
+          required: field.required
+        )
 
       case .textarea, .markdown:
         FieldView(id: fieldID, optional: !field.required) {
@@ -118,6 +126,102 @@
             help
           }
         }
+      }
+    }
+
+    /// Associates a custom `SelectView` (`<div role="combobox">`) with its
+    /// visible label, popup listbox (`aria-controls`), optional help text, and
+    /// required state without leaving an invalid `<label for>` targeting a
+    /// non-labelable `<div>`.
+    private static func wiredSelectField(
+      _ root: DOM.Node,
+      fieldID: String,
+      helpTextID: String?,
+      required: Bool
+    ) -> DOM.Node {
+      let defaultLabelID = "\(fieldID)-label"
+      let defaultListboxID = "\(fieldID)-listbox"
+
+      var resolvedLabelID = defaultLabelID
+      if let labelTarget = firstElement(in: root, matchingClass: "label-control")
+        ?? firstElement(in: root, matchingClass: "label-text")
+      {
+        if labelTarget.tag == "label", attribute("for", in: labelTarget) == fieldID {
+          labelTarget.attributes.removeAll { $0.0 == "for" }
+        }
+        if let existingID = attribute("id", in: labelTarget), !existingID.isEmpty {
+          resolvedLabelID = existingID
+        } else {
+          setAttribute("id", defaultLabelID, on: labelTarget)
+        }
+      }
+
+      var resolvedListboxID: String?
+      if let listbox = firstElement(in: root, matchingClass: "menu-list") {
+        if let existingID = attribute("id", in: listbox), !existingID.isEmpty {
+          resolvedListboxID = existingID
+        } else {
+          setAttribute("id", defaultListboxID, on: listbox)
+          resolvedListboxID = defaultListboxID
+        }
+        if attribute("aria-labelledby", in: listbox)?.isEmpty ?? true {
+          setAttribute("aria-labelledby", resolvedLabelID, on: listbox)
+        }
+      }
+
+      if let handle = firstElement(in: root, matchingClass: "select-handle") {
+        if attribute("aria-labelledby", in: handle)?.isEmpty ?? true {
+          setAttribute("aria-labelledby", resolvedLabelID, on: handle)
+        }
+        if let listboxID = resolvedListboxID,
+          attribute("aria-controls", in: handle)?.isEmpty ?? true
+        {
+          setAttribute("aria-controls", listboxID, on: handle)
+        }
+        if let helpTextID, attribute("aria-describedby", in: handle)?.isEmpty ?? true {
+          setAttribute("aria-describedby", helpTextID, on: handle)
+        }
+        if required, attribute("aria-required", in: handle)?.isEmpty ?? true {
+          setAttribute("aria-required", "true", on: handle)
+        }
+      }
+
+      return root
+    }
+
+    private static func firstElement(in node: DOM.Node, matchingClass className: String) -> DOM.Element? {
+      if let fragment = node as? DOM.DocumentFragment {
+        for child in fragment.children {
+          if let match = firstElement(in: child, matchingClass: className) {
+            return match
+          }
+        }
+        return nil
+      }
+      guard let element = node as? DOM.Element else { return nil }
+      if hasClass(className, in: element) { return element }
+      for child in element.children {
+        if let match = firstElement(in: child, matchingClass: className) {
+          return match
+        }
+      }
+      return nil
+    }
+
+    private static func attribute(_ name: String, in element: DOM.Element) -> String? {
+      element.attributes.first(where: { $0.0 == name })?.1
+    }
+
+    private static func hasClass(_ className: String, in element: DOM.Element) -> Bool {
+      guard let classes = attribute("class", in: element) else { return false }
+      return classes.split(whereSeparator: \.isWhitespace).contains(Substring(className))
+    }
+
+    private static func setAttribute(_ name: String, _ value: String, on element: DOM.Element) {
+      if let index = element.attributes.firstIndex(where: { $0.0 == name }) {
+        element.attributes[index] = (name, value)
+      } else {
+        element.attributes.append((name, value))
       }
     }
   }

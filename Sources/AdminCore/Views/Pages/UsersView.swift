@@ -147,7 +147,72 @@
     }
 
     public func build() -> DOM.Node {
-      section {
+      let canBuildDetailURL = !config.baseURL.isEmpty
+      let resolvedIDs = users.map { AdminTableIdentity.validRowID($0.id) }
+      let hasActionableUsers = resolvedIDs.contains { $0 != nil }
+
+      let tableNode = TableView(
+        captionContent: config.title,
+        hideCaption: true,
+        columns: buildColumns(),
+        data: zip(users, resolvedIDs).map { u, validID in
+          let detailURL: String? =
+            if let validID, canBuildDetailURL {
+              "\(config.baseURL)/\(AdminPathEncoding.segment(validID))"
+            } else {
+              nil
+            }
+          return TableView.Row(
+            id: validID ?? "",
+            cells: buildCells(for: u),
+            url: detailURL,
+            dataAttributes: validID == nil ? [TableView.AttributePair("row-actionable", "false")] : []
+          )
+        },
+        selectionMode: hasActionableUsers ? TableView.SelectionMode.multiple : nil,
+        class: "users-table"
+      ) {
+        // Bulk action buttons
+        if hasActionableUsers {
+          div {
+            for action in config.bulkActions {
+              ButtonView(
+                label: action.label,
+                buttonColor: .gray,
+                weight: .subtle,
+                size: .large,
+                disabled: true,
+                class: action.cssClass,
+                data: [("action", action.action), ("label", action.label)]
+              )
+            }
+          }
+          .class("users-actions")
+        }
+      } thead: {
+      } tbody: {
+      } tfoot: {
+      } footer: {
+        // Pagination
+        if totalPages > 1 {
+          PaginationView(
+            currentPage: currentPage,
+            totalPages: totalPages,
+            previousUrl: currentPage > 1 ? "\(config.baseURL)?page=\(currentPage - 1)" : nil,
+            nextUrl: currentPage < totalPages ? "\(config.baseURL)?page=\(currentPage + 1)" : nil,
+            class: "users-pagination"
+          )
+        }
+      } emptyState: {
+        div { "No users found" }
+          .class("users-empty-title")
+        div { "Users will appear here when accounts are created" }
+          .class("users-empty-description")
+      }
+      .build()
+      AdminTableIdentity.stripUnactionableRowControls(in: tableNode)
+
+      return section {
         // Header
         header {
           h1 { config.title }
@@ -167,54 +232,7 @@
         .class("users-stats")
 
         // Users table with row selection
-        TableView(
-          captionContent: config.title,
-          hideCaption: true,
-          columns: buildColumns(),
-          data: users.map { u in
-            TableView.Row(
-              id: u.id,
-              cells: buildCells(for: u)
-            )
-          },
-          selectionMode: TableView.SelectionMode.multiple,
-          class: "users-table"
-        ) {
-          // Bulk action buttons
-          div {
-            for action in config.bulkActions {
-              ButtonView(
-                label: action.label,
-                buttonColor: .gray,
-                weight: .subtle,
-                size: .large,
-                disabled: true,
-                class: action.cssClass,
-                data: [("action", action.action), ("label", action.label)]
-              )
-            }
-          }
-          .class("users-actions")
-        } thead: {
-        } tbody: {
-        } tfoot: {
-        } footer: {
-          // Pagination
-          if totalPages > 1 {
-            PaginationView(
-              currentPage: currentPage,
-              totalPages: totalPages,
-              previousUrl: currentPage > 1 ? "\(config.baseURL)?page=\(currentPage - 1)" : nil,
-              nextUrl: currentPage < totalPages ? "\(config.baseURL)?page=\(currentPage + 1)" : nil,
-              class: "users-pagination"
-            )
-          }
-        } emptyState: {
-          div { "No users found" }
-            .class("users-empty-title")
-          div { "Users will appear here when accounts are created" }
-            .class("users-empty-description")
-        }
+        tableNode
       }
       .class("users-view")
       .data("base-url", config.baseURL)
@@ -287,7 +305,7 @@
           fontFamily(typographyFontSans)
           fontWeight(fontWeightNormal)
         }
-        descendant(".users-table .table-row") { cursor(.pointer) }
+        descendant(".users-table .table-row-link") { cursor(.pointer) }
       }
     }
 
@@ -335,6 +353,7 @@
   import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebAPIs
+  import WebComponents
   import WebTypes
 
   /// Client hydration for ``UsersView`` bulk actions from table selection.
@@ -387,10 +406,17 @@
         self.updateButtonStates()
       }
 
-      // Make table rows clickable
-      let rows = usersTable.querySelectorAll(".table-row")
+      // Whole-row pointer convenience when TableHydration hasn't already bound `tr[data-url]`.
+      // Actionable rows carry an encoded `data-url` and a native first-cell link; keyless rows do not.
+      let rows = usersTable.querySelectorAll("tr.table-row[data-url]:not([data-url=''])")
       for row in rows {
-        _ = row.addEventListener(.click) { [self] (event: Event) in
+        guard !stringEquals(row.getAttribute(data("table-row-bound")) ?? "", "true"),
+          !stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
+        else {
+          continue
+        }
+        row.setAttribute(data("table-row-bound"), "true")
+        _ = row.addEventListener(.click) { (event: Event) in
           if event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
             || event.button != 0
           {
@@ -403,8 +429,8 @@
           {
             return
           }
-          if let rowID = row.getAttribute(data("row-id")), !stringIsEmpty(rowID) {
-            window.location.href = "\(self.baseURL)/\(encodeURIComponent(rowID))"
+          if let url = row.getAttribute(data("url")), !stringIsEmpty(url), LinkView.isSafeURL(url) {
+            window.location.href = url
           }
         }
       }
@@ -414,10 +440,16 @@
       guard let tableEl else { return [] }
       let checkboxes = tableEl.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { checkbox in
-        guard (checkbox as? HTML.HTMLInputElement)?.checked == true,
-          let value = (checkbox as? HTML.HTMLInputElement)?.value,
-          !stringIsEmpty(value)
-        else { return nil }
+        guard let input = checkbox as? HTML.HTMLInputElement, input.checked else {
+          return nil
+        }
+        if let row = input.closest("tr"),
+          stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
+        {
+          return nil
+        }
+        let value = input.value
+        guard AdminDeletePayload.isValidID(value) else { return nil }
         return value
       }
     }

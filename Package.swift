@@ -51,6 +51,17 @@ let package = Package(
         .define("CLIENT", .when(platforms: [.wasi])),
         .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
       ]
-    )
+    ),
+    .testTarget(
+      name: "AdminCoreTests",
+      dependencies: [
+        "AdminCore",
+        .product(name: "CSSBuilder", package: "web-builders"),
+        .product(name: "DOMBuilder", package: "web-builders"),
+        .product(name: "HTMLBuilder", package: "web-builders"),
+        .product(name: "WebComponents", package: "web-components"),
+        .product(name: "WebTypes", package: "web-types"),
+      ]
+    ),
   ]
 )
