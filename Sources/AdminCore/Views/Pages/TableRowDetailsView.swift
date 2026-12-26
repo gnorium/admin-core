@@ -7,20 +7,80 @@ internal enum AdminFetchResponseCheck {
   static func isModerationSuccess(status: Int, body: String) -> Bool {
     if status == 204 { return true }
     guard status == 200 else { return false }
-    let trimmed = stringTrim(body)
-    guard stringStartsWith(trimmed, "{") else { return false }
-    guard stringContains(trimmed, "\"status\""), stringContains(trimmed, "\"userID\"") else {
-      return false
+    guard case .success(let members) = parseJSONObjectMembers(body) else { return false }
+
+    var hasUserID = false
+    var hasStatus = false
+    var hasSucceeded = false
+
+    for (key, rawValue) in members {
+      if stringEquals(key, "userID") {
+        if hasUserID { return false }
+        guard let decoded = jsonStringLiteral(rawValue), !stringIsEmpty(decoded) else {
+          return false
+        }
+        hasUserID = true
+      } else if stringEquals(key, "status") {
+        if hasStatus { return false }
+        guard let decoded = jsonStringLiteral(rawValue), !stringIsEmpty(decoded) else {
+          return false
+        }
+        hasStatus = true
+      } else if stringEquals(key, "succeeded") {
+        if hasSucceeded { return false }
+        guard stringEquals(rawValue, "true") else { return false }
+        hasSucceeded = true
+      }
     }
-    return !stringContains(trimmed, "\"succeeded\":false")
+
+    return hasUserID && hasStatus && hasSucceeded
   }
 
   static func isDeleteRowsSuccess(status: Int, body: String) -> Bool {
     if status == 204 { return true }
     guard status == 200 else { return false }
-    let trimmed = stringTrim(body)
-    guard stringStartsWith(trimmed, "{") else { return false }
-    return stringContains(trimmed, "\"deletedCount\"")
+    guard case .success(let members) = parseJSONObjectMembers(body) else { return false }
+
+    var hasDeletedCount = false
+    var hasDeletedIDs = false
+
+    for (key, rawValue) in members {
+      if stringEquals(key, "deletedCount") {
+        if hasDeletedCount { return false }
+        guard let _ = parseNonNegativeJSONInt(rawValue) else { return false }
+        hasDeletedCount = true
+      } else if stringEquals(key, "deletedIDs") {
+        if hasDeletedIDs { return false }
+        guard case .success(let items) = parseJSONArrayElements(rawValue) else { return false }
+        for item in items {
+          guard let _ = jsonStringLiteral(item) else { return false }
+        }
+        hasDeletedIDs = true
+      }
+    }
+
+    return hasDeletedCount
+  }
+
+  /// Parses an RFC 8259 non-negative integer token (`0`, `1`, `42`, …), rejecting
+  /// signs, decimals, exponents, leading zeros, non-digits, and `Int` overflow.
+  private static func parseNonNegativeJSONInt(_ rawValue: String) -> Int? {
+    let bytes = Array(rawValue.utf8)
+    guard !bytes.isEmpty else { return nil }
+    if bytes[0] == 48 {  // '0'
+      return bytes.count == 1 ? 0 : nil
+    }
+    var value = 0
+    for byte in bytes {
+      guard byte >= 48 && byte <= 57 else { return nil }
+      let digit = Int(byte - 48)
+      let mul = value.multipliedReportingOverflow(by: 10)
+      guard !mul.overflow else { return nil }
+      let add = mul.partialValue.addingReportingOverflow(digit)
+      guard !add.overflow else { return nil }
+      value = add.partialValue
+    }
+    return value
   }
 }
 

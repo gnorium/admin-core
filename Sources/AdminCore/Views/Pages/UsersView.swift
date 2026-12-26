@@ -1,8 +1,30 @@
+import EmbeddedSwiftUtilities
+
+/// Pure WASM-safe confirmation prompt builder shared by `UsersHydration` and
+/// host unit tests.
+internal enum UsersBulkActionPrompt {
+  static func confirmation(
+    actionLabel: String,
+    selectedCount: Int,
+    singleRowLabel: String?
+  ) -> String {
+    if selectedCount == 1 {
+      if let singleRowLabel {
+        let trimmed = stringTrim(singleRowLabel)
+        if !stringIsEmpty(trimmed) {
+          return stringJoin([actionLabel, " user @", trimmed, "?"], separator: "")
+        }
+      }
+      return stringJoin([actionLabel, " 1 selected user?"], separator: "")
+    }
+    return stringJoin([actionLabel, " ", intToString(selectedCount), " selected users?"], separator: "")
+  }
+}
+
 #if SERVER
   import CSSBuilder
   import DesignTokens
   import DOMBuilder
-  import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebComponents
   import WebTypes
@@ -162,11 +184,22 @@
             } else {
               nil
             }
+          let trimmedUsername = stringTrim(u.username)
+          let selectionIdentity = !trimmedUsername.isEmpty ? trimmedUsername : (validID ?? "")
+          let selectionLabel: String? =
+            selectionIdentity.isEmpty ? nil : "Select user \(selectionIdentity)"
+          var rowDataAttributes: [TableView.AttributePair] = [
+            TableView.AttributePair("row-label", trimmedUsername)
+          ]
+          if validID == nil {
+            rowDataAttributes.append(TableView.AttributePair("row-actionable", "false"))
+          }
           return TableView.Row(
             id: validID ?? "",
             cells: buildCells(for: u),
             url: detailURL,
-            dataAttributes: validID == nil ? [TableView.AttributePair("row-actionable", "false")] : []
+            dataAttributes: rowDataAttributes,
+            selectionLabel: selectionLabel
           )
         },
         selectionMode: hasActionableUsers ? TableView.SelectionMode.multiple : nil,
@@ -262,8 +295,10 @@
           margin(0)
         }
         descendant(".users-stats") {
-          display(.flex)
+          display(.grid)
+          gridTemplateColumns("repeat(auto-fit, minmax(min(100%, 112px), 1fr))")
           gap(spacing16)
+          minInlineSize(0)
         }
         descendant(".users-actions") {
           display(.flex)
@@ -286,6 +321,7 @@
         }
         descendant(".users-empty-description") { color(colorSubtle) }
         descendant(".users-stat") {
+          minInlineSize(0)
           padding(spacing16)
           backgroundColor(backgroundColorBase)
           border(borderWidthBase, .solid, borderColorSubtle)
@@ -349,7 +385,6 @@
 
 #if CLIENT
   import DOMBuilder
-  import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebAPIs
   import WebComponents
@@ -436,33 +471,41 @@
       }
     }
 
-    private func selectedUserIDs() -> [String] {
+    private struct SelectedUser {
+      let id: String
+      let label: String
+    }
+
+    private func selectedUsers() -> [SelectedUser] {
       guard let tableEl else { return [] }
       let checkboxes = tableEl.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { checkbox in
         guard let input = checkbox as? HTML.HTMLInputElement, input.checked else {
           return nil
         }
-        if let row = input.closest("tr"),
+        let row = input.closest("tr")
+        if let row,
           stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
         {
           return nil
         }
         let value = input.value
         guard AdminDeletePayload.isValidID(value) else { return nil }
-        return value
+        let rowLabel = stringTrim(row?.getAttribute(data("row-label")) ?? "")
+        return SelectedUser(id: value, label: rowLabel)
       }
     }
 
     private func handleBulkAction(action: String, label: String) {
       guard !inFlight else { return }
-      let ids = selectedUserIDs()
-      guard !ids.isEmpty else { return }
-      let count = ids.count
-      let prompt =
-        count == 1
-        ? "\(label) 1 selected user?"
-        : "\(label) \(count) selected users?"
+      let selected = selectedUsers()
+      guard !selected.isEmpty else { return }
+      let ids = selected.map { $0.id }
+      let prompt = UsersBulkActionPrompt.confirmation(
+        actionLabel: label,
+        selectedCount: selected.count,
+        singleRowLabel: selected.first?.label
+      )
       guard window.confirm(prompt) else { return }
       inFlight = true
       for button in actionButtons {
@@ -506,7 +549,7 @@
     }
 
     private func updateButtonStates() {
-      let hasSelection = !selectedUserIDs().isEmpty
+      let hasSelection = !selectedUsers().isEmpty
       for button in actionButtons {
         Self.setDisabled(button, !hasSelection)
       }

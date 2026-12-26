@@ -91,6 +91,7 @@
                     "Admin Console",
                     mark: IconView(icon: { s in SlidersVerticalIconView(size: s) }, size: fontSizeXSmall12).build())
                 }
+                .id("admin-sidebar-heading")
                 .class("sidebar-title")
               }
 
@@ -110,6 +111,7 @@
             }
             .class("admin-sidebar-list")
           }
+          .ariaLabelledby("admin-sidebar-heading")
         }
         .class("admin-sidebar-content")
         .style {

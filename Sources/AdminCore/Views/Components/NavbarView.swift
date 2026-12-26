@@ -57,6 +57,7 @@
           .class("navbar-actions")
         }
         .class("navbar-view")
+        .ariaLabel("Admin navigation")
 
         // Ellipsis overlay menu
         EllipsisMenuView {

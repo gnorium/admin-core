@@ -137,7 +137,7 @@ final class Wave16AdminCoreTests: XCTestCase {
   // MARK: - ADMIN-04: Fetch mutation response validation rejects HTML redirects & unexpected 2xx
 
   func testAdminFetchResponseCheckAcceptsOnlyStrictJSONContractOr204() {
-    // Moderation responses
+    // Moderation responses — valid
     XCTAssertTrue(AdminFetchResponseCheck.isModerationSuccess(status: 204, body: ""))
     XCTAssertTrue(
       AdminFetchResponseCheck.isModerationSuccess(
@@ -145,24 +145,167 @@ final class Wave16AdminCoreTests: XCTestCase {
         body: #"{"userID":"00000000-0000-0000-0000-000000000001","status":"suspended","succeeded":true}"#
       )
     )
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"00000000-0000-0000-0000-000000000001","username":"alice","succeeded":true,"action":"suspend","status":"suspended","sessionsRevoked":2}"#
+      )
+    )
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #" { "userID" : "u" , "status" : "suspended" , "succeeded" : true } "#
+      )
+    )
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: " \n\t{ \"userID\" : \"u\" , \"status\" : \"suspended\" , \"succeeded\" : \n true }\t "
+      )
+    )
+
+    // Moderation responses — HTML redirects, non-200/204 statuses, empty/non-object bodies
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
         body: "<!DOCTYPE html><html><head><title>Sign in</title></head><body>status userID</body></html>"
       )
     )
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: ""))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "{}"))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "[]"))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "true"))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 303, body: ""))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 401, body: #"{"error":true}"#))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 403, body: #"{"error":true}"#))
+
+    // Moderation responses — compact & whitespace-varied succeeded: false
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
         body: #"{"userID":"00000000-0000-0000-0000-000000000001","status":"failed","succeeded":false}"#
       )
     )
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "{}"))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 303, body: ""))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 401, body: #"{"error":true}"#))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 403, body: #"{"error":true}"#))
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"failed","succeeded": false}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"failed","succeeded" : false}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: "{\"userID\":\"u\",\"status\":\"failed\",\"succeeded\" : \n false}"
+      )
+    )
 
-    // Row deletion responses
+    // Moderation responses — missing, wrongly typed, empty, or duplicate fields
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended"}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":"true"}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":1}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":null}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":123,"status":"suspended","succeeded":true}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"","status":"suspended","succeeded":true}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"","succeeded":true}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":null,"succeeded":true}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":true,"succeeded":false}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":true,"succeeded":true}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","userID":"u2","status":"suspended","succeeded":true}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","status":"active","succeeded":true}"#
+      )
+    )
+
+    // Moderation responses — truncated JSON, trailing garbage, nested & string spoofs
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":true"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":true} trailing"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"nested":{"userID":"u","status":"ok","succeeded":true}}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"message":"{\"userID\":\"u\",\"status\":\"suspended\",\"succeeded\":true}"}"#
+      )
+    )
+
+    // Row deletion responses — valid
     XCTAssertTrue(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 204, body: ""))
     XCTAssertTrue(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
@@ -170,14 +313,154 @@ final class Wave16AdminCoreTests: XCTestCase {
         body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#
       )
     )
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount": 0, "deletedIDs": []}"#
+      )
+    )
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount": 2, "deletedIDs": ["a", "b"]}"#
+      )
+    )
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount": 1}"#
+      )
+    )
+
+    // Row deletion responses — HTML redirects, non-200/204 statuses, empty/non-object bodies
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
         body: "<!DOCTYPE html><html><body>Verify authentication deletedCount</body></html>"
       )
     )
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: ""))
     XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: "{}"))
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: "[]"))
     XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 401, body: #"{"deletedCount":1}"#))
     XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 403, body: #"{"deletedCount":1}"#))
+
+    // Row deletion responses — truncated JSON, trailing garbage, nested & string spoofs
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":["a"]"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1} trailing"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"nested":{"deletedCount":1}}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"message":"{\"deletedCount\":1,\"deletedIDs\":[\"a\"]}"}"#
+      )
+    )
+
+    // Row deletion responses — wrongly typed, non-integer, overflow, or duplicate fields
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":"1"}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":true}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":-1}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1.5}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1e2}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":01}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":99999999999999999999999999999}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":null}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":"not-array"}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":null}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":[123]}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":["a",null]}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedCount":1}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":["a"],"deletedIDs":["b"]}"#
+      )
+    )
   }
 }

@@ -1,8 +1,26 @@
+import EmbeddedSwiftUtilities
+
+/// Pure WASM-safe delete dialog title builder shared by `TableBrowserHydration`
+/// and host unit tests.
+internal enum TableBrowserDeletePrompt {
+  static func title(selectedCount: Int, singleRowLabel: String?) -> String {
+    if selectedCount == 1 {
+      if let singleRowLabel {
+        let trimmed = stringTrim(singleRowLabel)
+        if !stringIsEmpty(trimmed) {
+          return stringJoin(["Delete row ", trimmed, "?"], separator: "")
+        }
+      }
+      return "Delete 1 row?"
+    }
+    return stringJoin(["Delete ", intToString(selectedCount), " rows?"], separator: "")
+  }
+}
+
 #if SERVER
   import CSSBuilder
   import DesignTokens
   import DOMBuilder
-  import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebComponents
   import WebTypes
@@ -170,7 +188,8 @@
 
       let tableRows: [TableView.Row] = zip(rows.enumerated(), resolvedRowIDs).map { entry, rowID in
         let (index, row) = entry
-        var cells: [String: String] = ["#": "\((currentPage - 1) * perPage + index + 1)"]
+        let displayRowNumber = (currentPage - 1) * perPage + index + 1
+        var cells: [String: String] = ["#": "\(displayRowNumber)"]
         for column in columns {
           cells[column] = row.cells[column] ?? ""
         }
@@ -180,11 +199,18 @@
           } else {
             nil
           }
+        var rowDataAttributes: [TableView.AttributePair] = [
+          TableView.AttributePair("row-label", rowID ?? "")
+        ]
+        if rowID == nil {
+          rowDataAttributes.append(TableView.AttributePair("row-actionable", "false"))
+        }
         return TableView.Row(
           id: rowID ?? "",
           cells: cells,
           url: detailURL,
-          dataAttributes: rowID == nil ? [TableView.AttributePair("row-actionable", "false")] : []
+          dataAttributes: rowDataAttributes,
+          selectionLabel: "Select row \(rowID ?? String(displayRowNumber))"
         )
       }
 
@@ -350,7 +376,6 @@
 
 #if CLIENT
   import DOMBuilder
-  import EmbeddedSwiftUtilities
   import HTMLBuilder
   import WebAPIs
   import WebComponents
@@ -381,11 +406,16 @@
       instance = TableBrowserHydration()
     }
 
+    private struct SelectedRow {
+      let id: String
+      let label: String
+    }
+
     private var rootEl: DOM.Element?
     private var selectionCountEl: DOM.Element?
     private var editButton: DOM.Element?
     private var deleteButton: DOM.Element?
-    private var selectedRowIDs: [String] = []
+    private var selectedRows: [SelectedRow] = []
     private var tableName: String = ""
     private var baseURL: String = ""
     private var deleting: Bool = false
@@ -424,25 +454,34 @@
       // Listen for selection changes from TableView; read checkbox values directly
       // so primary keys containing commas are preserved intact, and ignore missing/empty IDs.
       _ = tableView.addEventListener("table-selection-change") { [self] (_: Event) in
-        self.selectedRowIDs = self.collectSelectedRowIDs(in: tableView)
+        self.selectedRows = self.collectSelectedRows(in: tableView)
         self.updateButtonStates()
       }
 
       // Edit button
       if let editBtn = editButton {
         _ = editBtn.addEventListener(.click) { [self] (_: Event) in
-          let validIDs = AdminDeletePayload.sanitize(self.selectedRowIDs)
-          guard validIDs.count == 1, let rowID = validIDs.first,
+          let validRows = self.selectedRows.filter { AdminDeletePayload.isValidID($0.id) }
+          guard validRows.count == 1, let rowID = validRows.first?.id,
             !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName)
           else {
             return
           }
-          window.location.href =
-            "\(self.baseURL)/\(encodeURIComponent(self.tableName))/\(encodeURIComponent(rowID))/edit"
+          window.location.href = stringJoin(
+            [
+              self.baseURL,
+              "/",
+              AdminPathEncoding.segment(self.tableName),
+              "/",
+              AdminPathEncoding.segment(rowID),
+              "/edit",
+            ],
+            separator: ""
+          )
         }
       }
 
-      // Delete: the dialog asks, naming how many; its Delete posts the form.
+      // Delete: the dialog asks, naming the row (or count); its Delete posts the form.
       if let deleteBtn = deleteButton,
         let form = root.querySelector(".table-browser-delete-form"),
         let ids = form.querySelector(".table-browser-delete-ids"),
@@ -450,17 +489,22 @@
       {
         let close: @Sendable () -> Void = { DialogView.close(dialog) }
         _ = deleteBtn.addEventListener(.click) { [self] (_: Event) in
-          let validIDs = AdminDeletePayload.sanitize(self.selectedRowIDs)
-          guard !validIDs.isEmpty else { return }
+          let validRows = self.selectedRows.filter { AdminDeletePayload.isValidID($0.id) }
+          guard !validRows.isEmpty else { return }
+          let validIDs = validRows.map { $0.id }
           let count = validIDs.count
           (ids as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encode(validIDs)
-          dialog.querySelector(".dialog-header-title")?.textContent =
-            count == 1 ? "Delete 1 row?" : "Delete \(count) rows?"
+          if let titleEl = dialog.querySelector(".dialog-header-title") {
+            titleEl.textContent = TableBrowserDeletePrompt.title(
+              selectedCount: count,
+              singleRowLabel: validRows.first?.label
+            )
+          }
           DialogView.showModal(dialog, opener: deleteBtn)
         }
         _ = dialog.addEventListener("dialog-primary") { [self] _ in
           guard !self.deleting else { return }
-          let validIDs = AdminDeletePayload.sanitize(self.selectedRowIDs)
+          let validIDs = AdminDeletePayload.sanitize(self.selectedRows.map { $0.id })
           guard !validIDs.isEmpty else {
             close()
             return
@@ -505,13 +549,14 @@
       }
     }
 
-    private func collectSelectedRowIDs(in tableView: DOM.Element) -> [String] {
+    private func collectSelectedRows(in tableView: DOM.Element) -> [SelectedRow] {
       let checkboxes = tableView.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { el in
         guard let input = el as? HTML.HTMLInputElement, input.checked else {
           return nil
         }
-        if let row = input.closest("tr"),
+        let row = input.closest("tr")
+        if let row,
           stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
         {
           return nil
@@ -520,12 +565,14 @@
         guard AdminDeletePayload.isValidID(id) else {
           return nil
         }
-        return id
+        let attrLabel = stringTrim(row?.getAttribute(data("row-label")) ?? "")
+        let label = stringIsEmpty(attrLabel) ? id : attrLabel
+        return SelectedRow(id: id, label: label)
       }
     }
 
     private func updateButtonStates() {
-      let count = AdminDeletePayload.sanitize(selectedRowIDs).count
+      let count = AdminDeletePayload.sanitize(selectedRows.map { $0.id }).count
 
       // Re-query within this table browser instance to keep multi-instance isolation.
       let countEl = rootEl?.querySelector(".selection-count") ?? selectionCountEl
@@ -533,7 +580,7 @@
       let deleteBtn = rootEl?.querySelector(".action-delete") ?? deleteButton
 
       if let el = countEl {
-        el.textContent = "\(count) selected"
+        el.textContent = stringJoin([intToString(count), " selected"], separator: "")
       }
 
       // A disabled ButtonView carries both `disabled` and `aria-disabled`,

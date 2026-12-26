@@ -1,19 +1,182 @@
+import EmbeddedSwiftUtilities
+
+/// Reversible URL path-segment encoder and decoder for admin console routes.
+///
+/// Escapes RFC 3986 dot-segments (`"."`, `".."`) and tilde-prefixed
+/// dot-segments (`"~."`, `"~.."`, ...) with a leading ASCII tilde (`~`) before
+/// uppercase `%XX` percent-encoding, so primary keys such as `"."` or `".."`
+/// never normalize to parent or sibling routes.
+///
+/// Compiled for both `#if SERVER` and `#if CLIENT` (Embedded Swift WASI):
+/// operates strictly on UTF-8 byte arrays without `Foundation` or Unicode
+/// stdlib string comparisons.
+public enum AdminPathEncoding {
+  /// Encodes a single decoded path segment using the collision-free tilde-prefix
+  /// dot-segment bijection (`"."` -> `"~."`, `".."` -> `"~.."`, `"~."` -> `"~~."`,
+  /// `"~.."` -> `"~~.."`) followed by uppercase `%XX` percent-encoding for bytes
+  /// outside `A-Z a-z 0-9 - _ . ! ~ * ' ( )`.
+  public static func segment(_ raw: String) -> String {
+    let rawBytes = Array(raw.utf8)
+    if rawBytes.isEmpty { return raw }
+    let bytes = escapeDotSegmentBytes(rawBytes)
+    var needsEncoding = false
+    for byte in bytes {
+      if !isUnreservedSegmentByte(byte) {
+        needsEncoding = true
+        break
+      }
+    }
+    if !needsEncoding {
+      return bytes.count == rawBytes.count ? raw : String(decoding: bytes, as: UTF8.self)
+    }
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count + 16)
+    for byte in bytes {
+      if isUnreservedSegmentByte(byte) {
+        out.append(byte)
+      } else {
+        out.append(0x25)  // '%'
+        out.append(uppercaseHex(byte >> 4))
+        out.append(uppercaseHex(byte & 0x0F))
+      }
+    }
+    return String(decoding: out, as: UTF8.self)
+  }
+
+  /// Reverses the tilde-prefix dot-segment bijection on an already
+  /// percent-decoded path segment (such as a Vapor route parameter) without
+  /// decoding `%` escapes.
+  public static func unescapeDotSegment(_ decodedSegment: String) -> String {
+    let bytes = Array(decodedSegment.utf8)
+    let unescaped = unescapeDotSegmentBytes(bytes)
+    if unescaped.count == bytes.count {
+      return decodedSegment
+    }
+    return String(decoding: unescaped, as: UTF8.self)
+  }
+
+  /// Single-pass percent-decoder for a raw encoded path segment, followed by
+  /// `unescapeDotSegmentBytes(_:)`. Invalid `%` escapes are preserved verbatim;
+  /// if percent-decoding produces invalid UTF-8, returns `encodedSegment`
+  /// unchanged.
+  public static func decodeSegment(_ encodedSegment: String) -> String {
+    let bytes = Array(encodedSegment.utf8)
+    var hasPercent = false
+    for byte in bytes {
+      if byte == 0x25 {
+        hasPercent = true
+        break
+      }
+    }
+    let decoded: [UInt8]
+    if hasPercent {
+      var out: [UInt8] = []
+      out.reserveCapacity(bytes.count)
+      var index = 0
+      while index < bytes.count {
+        if bytes[index] == 0x25, index + 2 < bytes.count,
+          let hi = hexValue(bytes[index + 1]), let lo = hexValue(bytes[index + 2])
+        {
+          out.append((hi << 4) | lo)
+          index += 3
+        } else {
+          out.append(bytes[index])
+          index += 1
+        }
+      }
+      guard isValidUTF8(out) else { return encodedSegment }
+      decoded = out
+    } else {
+      decoded = bytes
+    }
+    let unescaped = unescapeDotSegmentBytes(decoded)
+    if !hasPercent && unescaped.count == bytes.count {
+      return encodedSegment
+    }
+    return String(decoding: unescaped, as: UTF8.self)
+  }
+
+  /// Collision-free reversible `[UInt8]` bijection escaping dot-segments
+  /// (`"."`, `".."`) and any tilde-prefixed dot-segments (`~*` + `"."` | `".."`)
+  /// by prepending one ASCII tilde (`0x7E`): `"."` -> `"~."`, `".."` -> `"~.."`,
+  /// `"~."` -> `"~~."`, `"~.."` -> `"~~.."`. All other identifiers pass unchanged.
+  internal static func escapeDotSegmentBytes(_ bytes: [UInt8]) -> [UInt8] {
+    var tildes = 0
+    while tildes < bytes.count && bytes[tildes] == 0x7E {
+      tildes += 1
+    }
+    guard isDotTail(bytes, from: tildes) else { return bytes }
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count + 1)
+    out.append(0x7E)
+    for byte in bytes {
+      out.append(byte)
+    }
+    return out
+  }
+
+  /// Inverse of `escapeDotSegmentBytes(_:)`: strips one leading ASCII tilde
+  /// (`0x7E`) from any `~+` + (`"."` | `".."`) byte sequence. Leaves bare `"."`,
+  /// `".."`, and all other segments unchanged.
+  internal static func unescapeDotSegmentBytes(_ bytes: [UInt8]) -> [UInt8] {
+    var tildes = 0
+    while tildes < bytes.count && bytes[tildes] == 0x7E {
+      tildes += 1
+    }
+    guard tildes >= 1, isDotTail(bytes, from: tildes) else { return bytes }
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count - 1)
+    var index = 1
+    while index < bytes.count {
+      out.append(bytes[index])
+      index += 1
+    }
+    return out
+  }
+
+  private static func isDotTail(_ bytes: [UInt8], from offset: Int) -> Bool {
+    let remaining = bytes.count - offset
+    if remaining == 1 {
+      return bytes[offset] == 0x2E
+    }
+    if remaining == 2 {
+      return bytes[offset] == 0x2E && bytes[offset + 1] == 0x2E
+    }
+    return false
+  }
+
+  private static func isUnreservedSegmentByte(_ byte: UInt8) -> Bool {
+    if (byte >= 0x41 && byte <= 0x5A)  // A-Z
+      || (byte >= 0x61 && byte <= 0x7A)  // a-z
+      || (byte >= 0x30 && byte <= 0x39)  // 0-9
+    {
+      return true
+    }
+    switch byte {
+    case 0x2D, 0x5F, 0x2E, 0x21, 0x7E, 0x2A, 0x27, 0x28, 0x29:  // - _ . ! ~ * ' ( )
+      return true
+    default:
+      return false
+    }
+  }
+
+  private static func uppercaseHex(_ nibble: UInt8) -> UInt8 {
+    nibble < 10 ? (0x30 &+ nibble) : (0x41 &+ (nibble &- 10))
+  }
+
+  private static func hexValue(_ byte: UInt8) -> UInt8? {
+    if byte >= 0x30 && byte <= 0x39 { return byte &- 0x30 }
+    if byte >= 0x41 && byte <= 0x46 { return byte &- 0x41 &+ 10 }
+    if byte >= 0x61 && byte <= 0x66 { return byte &- 0x61 &+ 10 }
+    return nil
+  }
+}
+
 #if SERVER
   import DOMBuilder
-  import Foundation
   import HTMLBuilder
   import WebComponents
   import WebTypes
-
-  public enum AdminPathEncoding {
-    private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(
-      CharacterSet(charactersIn: "/")
-    )
-
-    public static func segment(_ raw: String) -> String {
-      raw.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? raw
-    }
-  }
 
   enum AdminFieldRenderer {
     @HTMLBuilder

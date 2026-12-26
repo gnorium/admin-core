@@ -20,9 +20,10 @@
 
     /// Registers a model admin under its ``ModelAdmin/urlPath``.
     public func register<T: ModelAdmin>(_ admin: T) {
+      let entry = AnyModelAdmin(admin)
       lock.lock()
       defer { lock.unlock() }
-      admins[admin.urlPath] = AnyModelAdmin(admin)
+      admins[entry.urlPath] = entry
     }
 
     /// All registered admins, sorted by plural model name.

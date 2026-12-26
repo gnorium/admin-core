@@ -152,7 +152,12 @@
                     checked: isNull,
                     class: "table-editor-null-toggle"
                   ) {
-                    "Set NULL"
+                    span {
+                      span { "Set " }
+                      span { "\(column) to " }
+                        .class("table-editor-null-column")
+                      span { "NULL" }
+                    }
                   }
                 }
                 .class("table-editor-field-block")
@@ -228,6 +233,17 @@
         }
         descendant(".table-editor-null-toggle") {
           alignSelf(.flexStart)
+        }
+        descendant(".table-editor-null-column") {
+          position(.absolute)
+          width(px(1))
+          height(px(1))
+          margin(px(-1))
+          padding(0)
+          overflow(.hidden)
+          clip(rect(px(0), px(0), px(0), px(0)))
+          whiteSpace(.nowrap)
+          borderWidth(0)
         }
         descendant(".form-actions") {
           width(perc(100))

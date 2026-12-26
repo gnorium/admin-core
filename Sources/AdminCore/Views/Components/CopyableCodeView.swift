@@ -1,3 +1,21 @@
+/// Pure copy-completion state resolver shared by `CopyableCodeHydration` and
+/// unit tests (compiled for both `#if SERVER` and `#if CLIENT`).
+internal enum CopyableCodeFeedback {
+  static let copiedAriaLabel = "Copied"
+  static let copiedAnnouncement = "Copied."
+  static let failedAnnouncement = "Could not copy automatically. Text selected to copy manually."
+
+  static func state(
+    success: Bool,
+    defaultLabel: String
+  ) -> (copied: Bool, ariaLabel: String, announcement: String, shouldSelectText: Bool) {
+    if success {
+      return (true, copiedAriaLabel, copiedAnnouncement, false)
+    }
+    return (false, defaultLabel, failedAnnouncement, true)
+  }
+}
+
 #if SERVER
   import CSSBuilder
   import DesignTokens
@@ -8,7 +26,8 @@
 
   /// Text to copy by hand into another app (an MFA secret, recovery codes):
   /// a CodeView in a bordered box, with a copy button that shows a check for
-  /// two seconds once it has copied. `CopyableCodeHydration` copies.
+  /// two seconds once copying succeeds and announces the outcome politely.
+  /// `CopyableCodeHydration` copies.
   public struct CopyableCodeView: HTMLContent {
     let text: String
     let copyLabel: String
@@ -36,10 +55,15 @@
           span { CheckIconView(size: ButtonView.ButtonSize.medium.iconSize) }
             .class("copyable-code-copied-icon")
         }
+        span()
+          .class("copyable-code-status")
+          .role(.status)
+          .ariaLive(.polite)
       }
       .class(`class`.isEmpty ? "copyable-code-view" : "copyable-code-view \(`class`)")
       .style {
         selector("&") {
+          position(.relative)
           display(.flex)
           alignItems(.center)
           justifyContent(.spaceBetween)
@@ -56,6 +80,17 @@
         descendant(".copyable-code-copied-icon") { display(.none) }
         descendant(".copyable-code-copy[data-copied='true'] .copyable-code-copy-icon") { display(.none) }
         descendant(".copyable-code-copy[data-copied='true'] .copyable-code-copied-icon") { display(.flex) }
+        descendant(".copyable-code-status") {
+          position(.absolute)
+          width(px(1))
+          height(px(1))
+          margin(px(-1))
+          padding(0)
+          overflow(.hidden)
+          clip(rect(px(0), px(0), px(0), px(0)))
+          whiteSpace(.nowrap)
+          borderWidth(0)
+        }
       }
     }
   }
@@ -85,19 +120,44 @@
         else { continue }
         view.setAttribute(data("copyable-code-hydrated"), "true")
         let label = button.getAttribute(data("copy-label")) ?? "Copy"
-        final class ResetTimer: @unchecked Sendable { var id: Int32 = -1 }
-        let resetTimer = ResetTimer()
-        _ = button.addEventListener(.click) { (event: Event) in
-          window.navigator.clipboard.writeText(from: code)
-          if resetTimer.id >= 0 {
-            window.clearTimeout(resetTimer.id)
+        let status = view.querySelector(".copyable-code-status")
+        final class CopyState: @unchecked Sendable {
+          var resetTimerID: Int32 = -1
+          var generation: Int32 = 0
+        }
+        let state = CopyState()
+        _ = button.addEventListener(.click) { (_: Event) in
+          state.generation &+= 1
+          let expectedGeneration = state.generation
+          if state.resetTimerID >= 0 {
+            window.clearTimeout(state.resetTimerID)
+            state.resetTimerID = -1
           }
-          button.setAttribute(data("copied"), true)
-          button.setAttribute("aria-label", "Copied")
-          resetTimer.id = window.setTimeout(2000) {
-            resetTimer.id = -1
-            button.setAttribute(data("copied"), false)
-            button.setAttribute("aria-label", label)
+          if let status {
+            status.textContent = ""
+          }
+          window.navigator.clipboard.writeText(from: code) { success in
+            guard state.generation == expectedGeneration else { return }
+            let feedback = CopyableCodeFeedback.state(success: success, defaultLabel: label)
+            button.setAttribute(data("copied"), feedback.copied)
+            button.setAttribute("aria-label", feedback.ariaLabel)
+            if feedback.shouldSelectText {
+              _ = window.navigator.clipboard.selectText(in: code)
+            }
+            if let status {
+              status.textContent = feedback.announcement
+            }
+            if feedback.copied {
+              state.resetTimerID = window.setTimeout(2000) {
+                guard state.generation == expectedGeneration else { return }
+                state.resetTimerID = -1
+                button.setAttribute(data("copied"), false)
+                button.setAttribute("aria-label", label)
+                if let status {
+                  status.textContent = ""
+                }
+              }
+            }
           }
         }
       }

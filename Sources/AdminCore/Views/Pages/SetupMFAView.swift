@@ -9,22 +9,25 @@
 
   private var baseRoute: String { Configuration.shared.baseRoute }
 
-  /// MFA enrollment: the QR code for an authenticator app, the shared secret
-  /// for one that can't scan, and the form that turns MFA on with the first
-  /// code the app shows.
+  /// MFA enrollment: when setup has not started yet, offers the same-origin
+  /// "Start setup" button (`POST /account/authentication/setup/start`); once a
+  /// pending secret exists in the session, shows the QR code for an
+  /// authenticator app, the shared secret for one that can't scan, the form
+  /// that turns MFA on with the first code the app shows, and an explicit
+  /// "Generate new secret" action.
   ///
   /// The body of the page only: set it in the site's own card (its title,
   /// notice and links). The QR code is drawn on the client by
   /// `SetupMFAHydration`, from the qrcodejs script the page loads.
   public struct SetupMFAView: HTMLContent {
-    /// TOTP shared secret (base32).
-    public let secret: String
-    /// Full `otpauth://` URL for QR encoding.
-    public let otpauthURL: String
+    /// TOTP shared secret (base32), or `nil` before setup has started.
+    public let secret: String?
+    /// Full `otpauth://` URL for QR encoding, or `nil` before setup has started.
+    public let otpauthURL: String?
     /// The local path to return to once MFA is on, if any.
     public let redirect: String?
 
-    public init(secret: String, otpauthURL: String, redirect: String? = nil) {
+    public init(secret: String? = nil, otpauthURL: String? = nil, redirect: String? = nil) {
       self.secret = secret
       self.otpauthURL = otpauthURL
       self.redirect = redirect
@@ -34,55 +37,95 @@
       let query =
         redirect.flatMap { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~/"))) }
         .map { "?redirect=\($0)" } ?? ""
-      return div {
-        section {
-          h2 { "Scan the QR code" }
-            .class("setup-mfa-step-title")
-          p { "Open an authenticator app, such as 1Password, Google Authenticator or Authy, and scan this code." }
-            .class("setup-mfa-step-text")
-          // Drawn here by the client; the children it draws are presentational.
-          div {}
-            .id("setup-mfa-qr-code")
-            .class("setup-mfa-qr-code")
-            .role(.img)
-            .ariaLabel("QR code to scan with an authenticator app")
-        }
-        .class("setup-mfa-step")
-
-        section {
-          h2 { "Or enter the secret" }
-            .class("setup-mfa-step-title")
-          p { "If the app can't scan the code, enter this secret in it instead." }
-            .class("setup-mfa-step-text")
-          CopyableCodeView(secret, copyLabel: "Copy secret", class: "setup-mfa-secret")
-        }
-        .class("setup-mfa-step")
-
-        form {
-          FieldView(id: "setup-mfa-code") {
-            "Code"
-          } description: {
-            "The 6-digit code the app shows."
-          } input: {
-            TextInputView(
-              id: "setup-mfa-code", name: "code", placeholder: "Code", required: true, inputMode: .numeric,
-              autocomplete: .oneTimeCode, minLength: 6, maxLength: 6, pattern: "[0-9]{6}",
-              messages: ConstraintMessages(
-                valueMissing: "Enter the code from your app.",
-                patternMismatch: "The code is 6 digits.",
-                length: "The code is 6 digits."))
+      let activeSecret = secret.flatMap { s in otpauthURL.map { (secret: s, otpauthURL: $0) } }
+      var container = div {
+        if let active = activeSecret {
+          section {
+            h2 { "Scan the QR code" }
+              .class("setup-mfa-step-title")
+            p { "Open an authenticator app, such as 1Password, Google Authenticator or Authy, and scan this code." }
+              .class("setup-mfa-step-text")
+            // Drawn here by the client; the children it draws are presentational.
+            div {}
+              .id("setup-mfa-qr-code")
+              .class("setup-mfa-qr-code")
+              .role(.img)
+              .ariaLabel("QR code to scan with an authenticator app")
           }
-          ButtonView(
-            label: "Enable MFA", icon: IconView(icon: { s in LockIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, type: .submit, fullWidth: true)
+          .class("setup-mfa-step")
+
+          section {
+            h2 { "Or enter the secret" }
+              .class("setup-mfa-step-title")
+            p { "If the app can't scan the code, enter this secret in it instead." }
+              .class("setup-mfa-step-text")
+            CopyableCodeView(active.secret, copyLabel: "Copy secret", class: "setup-mfa-secret")
+          }
+          .class("setup-mfa-step")
+
+          form {
+            FieldView(id: "setup-mfa-code") {
+              "Code"
+            } description: {
+              "The 6-digit code the app shows."
+            } input: {
+              TextInputView(
+                id: "setup-mfa-code", name: "code", placeholder: "Code", required: true, inputMode: .numeric,
+                autocomplete: .oneTimeCode, minLength: 6, maxLength: 6, pattern: "[0-9]{6}",
+                messages: ConstraintMessages(
+                  valueMissing: "Enter the code from your app.",
+                  patternMismatch: "The code is 6 digits.",
+                  length: "The code is 6 digits."))
+            }
+            ButtonView(
+              label: "Enable MFA", icon: IconView(icon: { s in LockIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize), buttonColor: .blue, weight: .solid, size: .large, type: .submit, fullWidth: true)
+          }
+          .action("/account/authentication/setup\(query)")
+          .method(.post)
+          .novalidate()
+          .class("setup-mfa-form")
+
+          form {
+            ButtonView(
+              label: "Generate new secret",
+              buttonColor: .gray,
+              weight: .subtle,
+              size: .large,
+              type: .submit,
+              fullWidth: true
+            )
+          }
+          .action("/account/authentication/setup/start\(query)")
+          .method(.post)
+          .class("setup-mfa-start-form")
+        } else {
+          section {
+            p { "Start setup to generate a secret for your authenticator app. Confirm it with a 6-digit code to turn authentication on." }
+              .class("setup-mfa-step-text")
+          }
+          .class("setup-mfa-step")
+
+          form {
+            ButtonView(
+              label: "Start setup",
+              icon: IconView(icon: { s in LockIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize),
+              buttonColor: .blue,
+              weight: .solid,
+              size: .large,
+              type: .submit,
+              fullWidth: true
+            )
+          }
+          .action("/account/authentication/setup/start\(query)")
+          .method(.post)
+          .class("setup-mfa-start-form")
         }
-        .action("/account/authentication/setup\(query)")
-        .method(.post)
-        .novalidate()
-        .class("setup-mfa-form")
       }
       .class("setup-mfa-view")
-      .data("otpauth-url", otpauthURL)
-      .style {
+      if let active = activeSecret {
+        container = container.data("otpauth-url", active.otpauthURL)
+      }
+      return container.style {
         selector("&") {
           display(.flex)
           flexDirection(.column)

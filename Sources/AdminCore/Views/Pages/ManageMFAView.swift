@@ -131,7 +131,8 @@
           messages: ConstraintMessages(
             valueMissing: "Enter the code from your app.",
             patternMismatch: "The code is 6 digits.",
-            length: "The code is 6 digits."))
+            length: "The code is 6 digits."),
+          ariaDescribedby: error != nil ? "\(id)-description \(id)-validation-message" : "\(id)-description")
       }
       .build()
     }
