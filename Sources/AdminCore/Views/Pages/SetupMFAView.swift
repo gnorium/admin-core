@@ -33,11 +33,28 @@
       self.redirect = redirect
     }
 
+    /// True iff `uri` is a non-empty `otpauth://totp/` provisioning URI with a
+    /// non-empty payload and no whitespace or ASCII control characters (`F07`).
+    public static func isValidOTPAuthURI(_ uri: String?) -> Bool {
+      guard let uri, !uri.isEmpty else { return false }
+      let prefix = "otpauth://totp/"
+      guard uri.hasPrefix(prefix), uri.utf8.count > prefix.utf8.count else { return false }
+      for byte in uri.utf8 {
+        if byte < 0x21 || byte == 0x7F { return false }
+      }
+      return true
+    }
+
     public func build() -> DOM.Node {
       let query =
         redirect.flatMap { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-._~/"))) }
         .map { "?redirect=\($0)" } ?? ""
-      let activeSecret = secret.flatMap { s in otpauthURL.map { (secret: s, otpauthURL: $0) } }
+      let activeSecret: (secret: String, otpauthURL: String)? = {
+        guard let s = secret, !s.isEmpty, let uri = otpauthURL, Self.isValidOTPAuthURI(uri) else {
+          return nil
+        }
+        return (secret: s, otpauthURL: uri)
+      }()
       var container = div {
         if let active = activeSecret {
           section {
@@ -193,8 +210,14 @@
       guard let container = document.querySelector(".setup-mfa-view"),
         !container.hasAttribute("data-setup-mfa-hydrated"),
         let otpauthURL = container.getAttribute(data("otpauth-url")),
+        !stringIsEmpty(otpauthURL),
+        stringStartsWith(otpauthURL, "otpauth://totp/"),
+        otpauthURL.utf8.count > 15,
         let qrCode = container.querySelector(".setup-mfa-qr-code")
       else { return }
+      for byte in otpauthURL.utf8 {
+        if byte < 0x21 || byte == 0x7F { return }
+      }
       container.setAttribute(data("setup-mfa-hydrated"), "true")
 
       QRCode(qrCode, text: otpauthURL, width: 176, height: 176)
