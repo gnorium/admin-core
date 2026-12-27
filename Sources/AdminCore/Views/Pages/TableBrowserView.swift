@@ -37,6 +37,9 @@ internal enum TableBrowserDeletePrompt {
     public let editable: Bool
     /// Column name used as the row primary key (default `"id"`).
     public let primaryKey: String
+    /// When `true`, the primary key column is masked/confidential and row
+    /// links, selection, edit, and delete actions are suppressed (`F101`).
+    public let primaryKeyMasked: Bool
 
     /// Creates table browser configuration.
     public init(
@@ -44,7 +47,8 @@ internal enum TableBrowserDeletePrompt {
       backURL: String? = nil,
       backLabel: String = "Back to tables",
       editable: Bool = true,
-      primaryKey: String = "id"
+      primaryKey: String = "id",
+      primaryKeyMasked: Bool = false
     ) {
       let defaultBase = Configuration.shared.route("database")
       self.baseURL = baseURL ?? defaultBase
@@ -52,6 +56,7 @@ internal enum TableBrowserDeletePrompt {
       self.backLabel = backLabel
       self.editable = editable
       self.primaryKey = primaryKey
+      self.primaryKeyMasked = primaryKeyMasked
     }
   }
 
@@ -177,10 +182,28 @@ internal enum TableBrowserDeletePrompt {
   public struct TableRowData: Sendable {
     /// Column name → display value.
     public let cells: [String: String]
+    /// Opaque row concurrency version token emitted as `data-row-version` (`F98`).
+    public let rowVersion: String?
+    /// Columns holding SQL `NULL` (rendered distinctly from literal `"NULL"`, `F100`).
+    public let nullColumns: Set<String>
+    /// Columns whose values were truncated for browser display (`F100`).
+    public let truncatedColumns: Set<String>
+    /// Whether this row permits navigation, selection, editing, and deletion (`F101`).
+    public let actionable: Bool
 
     /// Creates a browser row.
-    public init(cells: [String: String]) {
+    public init(
+      cells: [String: String],
+      rowVersion: String? = nil,
+      nullColumns: Set<String> = [],
+      truncatedColumns: Set<String> = [],
+      actionable: Bool = true
+    ) {
       self.cells = cells
+      self.rowVersion = rowVersion
+      self.nullColumns = nullColumns
+      self.truncatedColumns = truncatedColumns
+      self.actionable = actionable
     }
   }
 
@@ -301,11 +324,15 @@ internal enum TableBrowserDeletePrompt {
       let encodedTable = AdminPathEncoding.segment(tableName)
       let canBuildDetailURL = !config.baseURL.isEmpty && !tableName.isEmpty
       let resolvedRowIDs: [String?] = rows.map { row in
-        guard !config.primaryKey.isEmpty else { return nil }
+        guard !config.primaryKeyMasked,
+          !config.primaryKey.isEmpty,
+          row.actionable,
+          !row.nullColumns.contains(config.primaryKey)
+        else { return nil }
         return AdminTableIdentity.validRowID(row.cells[config.primaryKey])
       }
       let hasActionableRows = resolvedRowIDs.contains { $0 != nil }
-      let canEditRows = config.editable && canBuildDetailURL && hasActionableRows
+      let canEditRows = config.editable && !config.primaryKeyMasked && canBuildDetailURL && hasActionableRows
 
       let tableRows: [TableView.Row] = zip(rows.enumerated(), resolvedRowIDs).map { entry, rowID in
         let (index, row) = entry
@@ -314,9 +341,41 @@ internal enum TableBrowserDeletePrompt {
           perPage: perPage,
           rowIndex: index
         )
-        var cells: [String: String] = [ordinalColumnID: displayRowNumber]
+        var cells: [String: DOM.Node] = [ordinalColumnID: DOM.Text(displayRowNumber)]
         for column in columns {
-          cells[column] = row.cells[column] ?? ""
+          let rawValue = row.cells[column] ?? ""
+          if row.nullColumns.contains(column) {
+            cells[column] = span { "NULL" }
+              .class("table-browser-badge-null")
+              .data("cell-state", "null")
+              .addingAttribute("title", "SQL NULL")
+              .build()
+          } else if rawValue == "[redacted]" {
+            cells[column] = span { rawValue }
+              .class("table-browser-badge-redacted")
+              .data("cell-state", "redacted")
+              .addingAttribute("title", "Redacted value")
+              .build()
+          } else if row.truncatedColumns.contains(column) {
+            cells[column] = span {
+              span { rawValue }
+                .class("table-browser-cell-text")
+              span { "truncated" }
+                .class("table-browser-badge-truncated")
+                .data("cell-state", "truncated")
+            }
+            .class("table-browser-cell-wrapped")
+            .addingAttribute("title", "Truncated preview")
+            .build()
+          } else if rawValue == "NULL" {
+            cells[column] = span { rawValue }
+              .class("table-browser-cell-literal")
+              .data("cell-state", "literal")
+              .addingAttribute("title", "Literal text \"NULL\"")
+              .build()
+          } else {
+            cells[column] = DOM.Text(rawValue)
+          }
         }
         let detailURL: String? =
           if let rowID, canBuildDetailURL {
@@ -327,7 +386,11 @@ internal enum TableBrowserDeletePrompt {
         var rowDataAttributes: [TableView.AttributePair] = [
           TableView.AttributePair("row-label", rowID ?? "")
         ]
-        if rowID == nil {
+        if rowID != nil {
+          if let rowVersion = row.rowVersion, !rowVersion.isEmpty {
+            rowDataAttributes.append(TableView.AttributePair("row-version", rowVersion))
+          }
+        } else {
           rowDataAttributes.append(TableView.AttributePair("row-actionable", "false"))
         }
         return TableView.Row(
@@ -405,8 +468,8 @@ internal enum TableBrowserDeletePrompt {
           form {
             input()
               .type(.hidden)
-              .name("ids")
-              .class("table-browser-delete-ids")
+              .name("targets")
+              .class("table-browser-delete-targets")
             DialogView(
               title: "Delete rows?",
               primaryAction: .init(label: "Delete", color: .red),
@@ -439,6 +502,7 @@ internal enum TableBrowserDeletePrompt {
       .data("table", tableName)
       .data("base-url", config.baseURL)
       .data("primary-key", config.primaryKey)
+      .data("primary-key-masked", config.primaryKeyMasked ? "true" : "false")
       .style {
         selector("&") {
           display(.flex)
@@ -494,6 +558,35 @@ internal enum TableBrowserDeletePrompt {
           lineHeight(lineHeightSmall22)
           color(colorBase)
         }
+        descendant(".table-browser-cell-wrapped") {
+          display(.inlineFlex)
+          alignItems(.center)
+          gap(spacing4)
+          minWidth(0)
+        }
+        descendant(".table-browser-badge-null") {
+          fontFamily(typographyFontMono)
+          fontSize(fontSizeXSmall12)
+          fontWeight(fontWeightSemiBold)
+          color(colorSubtle)
+        }
+        descendant(".table-browser-badge-redacted") {
+          fontFamily(typographyFontMono)
+          fontSize(fontSizeXSmall12)
+          fontWeight(fontWeightSemiBold)
+          color(colorSubtle)
+        }
+        descendant(".table-browser-badge-truncated") {
+          fontFamily(typographyFontSans)
+          fontSize(fontSizeXSmall12)
+          fontWeight(fontWeightSemiBold)
+          color(colorSubtle)
+          whiteSpace(.nowrap)
+        }
+        descendant(".table-browser-cell-literal") {
+          fontFamily(typographyFontMono)
+          color(colorBase)
+        }
       }
     }
   }
@@ -516,10 +609,21 @@ internal enum TableBrowserDeletePrompt {
       ids.filter { isValidID($0) }
     }
 
-    static func encode(_ ids: [String]) -> String {
-      let valid = sanitize(ids)
-      let quoted = valid.map { stringJoin(["\"", jsonEscapeString($0), "\""], separator: "") }
-      return stringJoin(["[", stringJoin(quoted, separator: ","), "]"], separator: "")
+    static func encodeTargets(_ targets: [(id: String, rowVersion: String)]) -> String {
+      let valid = targets.filter { isValidID($0.id) }
+      let encoded = valid.map { target in
+        stringJoin(
+          [
+            "{\"id\":\"",
+            jsonEscapeString(target.id),
+            "\",\"rowVersion\":\"",
+            jsonEscapeString(target.rowVersion),
+            "\"}",
+          ],
+          separator: ""
+        )
+      }
+      return stringJoin(["{\"targets\":[", stringJoin(encoded, separator: ","), "]}"], separator: "")
     }
   }
 
@@ -534,6 +638,7 @@ internal enum TableBrowserDeletePrompt {
     private struct SelectedRow {
       let id: String
       let label: String
+      let rowVersion: String
     }
 
     private var rootEl: DOM.Element?
@@ -543,6 +648,7 @@ internal enum TableBrowserDeletePrompt {
     private var selectedRows: [SelectedRow] = []
     private var tableName: String = ""
     private var baseURL: String = ""
+    private var primaryKeyMasked: Bool = false
     private var deleting: Bool = false
 
     public init() {
@@ -561,6 +667,7 @@ internal enum TableBrowserDeletePrompt {
       // tables (editable: false) never fall back to empty baseURL/tableName.
       tableName = root.getAttribute(data("table")) ?? ""
       baseURL = root.getAttribute(data("base-url")) ?? ""
+      primaryKeyMasked = stringEquals(root.getAttribute(data("primary-key-masked")) ?? "", "true")
       if stringIsEmpty(tableName) || stringIsEmpty(baseURL),
         let toolbar = root.querySelector(".table-action-toolbar")
       {
@@ -586,6 +693,7 @@ internal enum TableBrowserDeletePrompt {
       // Edit button
       if let editBtn = editButton {
         _ = editBtn.addEventListener(.click) { [self] (_: Event) in
+          guard !self.primaryKeyMasked else { return }
           let validRows = self.selectedRows.filter { AdminDeletePayload.isValidID($0.id) }
           guard validRows.count == 1, let rowID = validRows.first?.id,
             !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName)
@@ -606,19 +714,21 @@ internal enum TableBrowserDeletePrompt {
         }
       }
 
-      // Delete: the dialog asks, naming the row (or count); its Delete posts the form.
+      // Delete: the dialog asks, naming the row (or count); its Delete posts `{ targets: [{ id, rowVersion }] }`.
       if let deleteBtn = deleteButton,
         let form = root.querySelector(".table-browser-delete-form"),
-        let ids = form.querySelector(".table-browser-delete-ids"),
+        let targetsInput = form.querySelector(".table-browser-delete-targets"),
         let dialog = form.querySelector(".table-browser-delete-dialog")
       {
         let close: @Sendable () -> Void = { DialogView.close(dialog) }
         _ = deleteBtn.addEventListener(.click) { [self] (_: Event) in
+          guard !self.primaryKeyMasked else { return }
           let validRows = self.selectedRows.filter { AdminDeletePayload.isValidID($0.id) }
           guard !validRows.isEmpty else { return }
-          let validIDs = validRows.map { $0.id }
-          let count = validIDs.count
-          (ids as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encode(validIDs)
+          let count = validRows.count
+          (targetsInput as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encodeTargets(
+            validRows.map { (id: $0.id, rowVersion: $0.rowVersion) }
+          )
           if let titleEl = dialog.querySelector(".dialog-header-title") {
             titleEl.textContent = TableBrowserDeletePrompt.title(
               selectedCount: count,
@@ -628,13 +738,15 @@ internal enum TableBrowserDeletePrompt {
           DialogView.showModal(dialog, opener: deleteBtn)
         }
         _ = dialog.addEventListener("dialog-primary") { [self] _ in
-          guard !self.deleting else { return }
-          let validIDs = AdminDeletePayload.sanitize(self.selectedRows.map { $0.id })
-          guard !validIDs.isEmpty else {
+          guard !self.deleting, !self.primaryKeyMasked else { return }
+          let validRows = self.selectedRows.filter { AdminDeletePayload.isValidID($0.id) }
+          guard !validRows.isEmpty else {
             close()
             return
           }
-          (ids as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encode(validIDs)
+          (targetsInput as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encodeTargets(
+            validRows.map { (id: $0.id, rowVersion: $0.rowVersion) }
+          )
           self.deleting = true
           close()
           (form as? HTML.HTMLFormElement)?.submit()
@@ -645,36 +757,39 @@ internal enum TableBrowserDeletePrompt {
       }
 
       // Whole-row pointer convenience when TableHydration hasn't already bound `tr[data-url]`.
-      // Actionable rows carry an encoded `data-url` and a native first-cell link; keyless rows do not.
-      let rows = tableView.querySelectorAll("tr.table-row[data-url]:not([data-url=''])")
-      for row in rows {
-        guard !stringEquals(row.getAttribute(data("table-row-bound")) ?? "", "true"),
-          !stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
-        else {
-          continue
-        }
-        row.setAttribute(data("table-row-bound"), "true")
-        _ = row.addEventListener(.click) { (event: Event) in
-          if event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
-            || event.button != 0
-          {
-            return
+      // Actionable rows carry an encoded `data-url` and a native first-cell link; masked/keyless rows do not.
+      if !self.primaryKeyMasked {
+        let rows = tableView.querySelectorAll("tr.table-row[data-url]:not([data-url=''])")
+        for row in rows {
+          guard !stringEquals(row.getAttribute(data("table-row-bound")) ?? "", "true"),
+            !stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
+          else {
+            continue
           }
-          if let target = event.target,
-            target.closest(
-              "a, button, input, label, select, textarea, summary, [role='button'], [role='link'], [data-tooltip-trigger], .table-selection-container"
-            ) != nil
-          {
-            return
-          }
-          if let url = row.getAttribute(data("url")), !stringIsEmpty(url), LinkView.isSafeURL(url) {
-            window.location.href = url
+          row.setAttribute(data("table-row-bound"), "true")
+          _ = row.addEventListener(.click) { (event: Event) in
+            if event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+              || event.button != 0
+            {
+              return
+            }
+            if let target = event.target,
+              target.closest(
+                "a, button, input, label, select, textarea, summary, [role='button'], [role='link'], [data-tooltip-trigger], .table-selection-container"
+              ) != nil
+            {
+              return
+            }
+            if let url = row.getAttribute(data("url")), !stringIsEmpty(url), LinkView.isSafeURL(url) {
+              window.location.href = url
+            }
           }
         }
       }
     }
 
     private func collectSelectedRows(in tableView: DOM.Element) -> [SelectedRow] {
+      guard !primaryKeyMasked else { return [] }
       let checkboxes = tableView.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { el in
         guard let input = el as? HTML.HTMLInputElement, input.checked else {
@@ -692,7 +807,8 @@ internal enum TableBrowserDeletePrompt {
         }
         let attrLabel = stringTrim(row?.getAttribute(data("row-label")) ?? "")
         let label = stringIsEmpty(attrLabel) ? id : attrLabel
-        return SelectedRow(id: id, label: label)
+        let rowVersion = row?.getAttribute(data("row-version")) ?? ""
+        return SelectedRow(id: id, label: label, rowVersion: rowVersion)
       }
     }
 

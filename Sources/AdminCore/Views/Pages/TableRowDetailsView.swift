@@ -163,6 +163,7 @@ internal enum AdminFetchResponseCheck {
     let rowData: [String: String]
     let rowID: String
     let nullColumns: Set<String>
+    public let rowVersion: String?
     let config: TableBrowserConfig
 
     /// - Parameters:
@@ -171,6 +172,7 @@ internal enum AdminFetchResponseCheck {
     ///   - rowData: Column → value map.
     ///   - rowID: Primary key value for this row.
     ///   - nullColumns: Columns whose database value is SQL `NULL` (distinct from `""`).
+    ///   - rowVersion: Optimistic concurrency token attached to row deletion requests.
     ///   - config: Browser URLs and editability.
     public init(
       tableName: String,
@@ -178,6 +180,7 @@ internal enum AdminFetchResponseCheck {
       rowData: [String: String],
       rowID: String,
       nullColumns: Set<String> = [],
+      rowVersion: String? = nil,
       config: TableBrowserConfig = TableBrowserConfig()
     ) {
       self.tableName = tableName
@@ -185,6 +188,7 @@ internal enum AdminFetchResponseCheck {
       self.rowData = rowData
       self.rowID = rowID
       self.nullColumns = nullColumns
+      self.rowVersion = rowVersion
       self.config = config
     }
 
@@ -203,7 +207,7 @@ internal enum AdminFetchResponseCheck {
 
           // Action buttons (shown only when the table is editable and routed)
           if config.editable && !config.baseURL.isEmpty && !tableName.isEmpty && !rowID.isEmpty {
-            div {
+            let actions = div {
               ButtonView(
                 label: "Edit", icon: IconView(icon: { s in PencilIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize),
                 buttonColor: .gray,
@@ -225,6 +229,11 @@ internal enum AdminFetchResponseCheck {
             .data("table", tableName)
             .data("row-id", rowID)
             .data("base-url", config.baseURL)
+            if let rowVersion, !rowVersion.isEmpty {
+              actions.data("row-version", rowVersion)
+            } else {
+              actions
+            }
           }
         }
         .class("row-detail-header")
@@ -370,6 +379,7 @@ internal enum AdminFetchResponseCheck {
     private var container: DOM.Element
     private var tableName: String = ""
     private var rowID: String = ""
+    private var rowVersion: String = ""
     private var baseURL: String = ""
     private var deleting: Bool = false
 
@@ -379,7 +389,11 @@ internal enum AdminFetchResponseCheck {
       if let actions = container.querySelector(".row-detail-actions") {
         tableName = actions.getAttribute(data("table")) ?? ""
         rowID = actions.getAttribute(data("row-id")) ?? ""
+        rowVersion = actions.getAttribute(data("row-version")) ?? ""
         baseURL = actions.getAttribute(data("base-url")) ?? ""
+      }
+      if stringIsEmpty(rowVersion) {
+        rowVersion = container.closest(".admin-console-table-row-details-meta")?.getAttribute(data("row-version")) ?? ""
       }
 
       bindEvents()
@@ -411,9 +425,9 @@ internal enum AdminFetchResponseCheck {
               headers: [
                 ("Accept", "application/json"),
                 ("X-Requested-With", "fetch"),
-                ("Content-Type", "application/x-www-form-urlencoded"),
+                ("Content-Type", "application/json"),
               ],
-              body: .text("ids=\(encodeURIComponent(AdminDeletePayload.encode([self.rowID])))")
+              body: .text(AdminDeletePayload.encodeTargets([(id: self.rowID, rowVersion: self.rowVersion)]))
             )
             window.fetch(stringJoin([tableURL, "/delete"], separator: ""), options) { response in
               if AdminFetchResponseCheck.isDeleteRowsSuccess(

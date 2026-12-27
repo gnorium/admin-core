@@ -205,13 +205,18 @@
     }
 
     private func getSelectedIDs() -> [String] {
+      getSelectedTargets().map { $0.id }
+    }
+
+    private func getSelectedTargets() -> [(id: String, rowVersion: String)] {
       guard let rootEl else { return [] }
       let checkboxes = rootEl.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { checkbox in
         guard let input = checkbox as? HTML.HTMLInputElement, input.checked, !stringIsEmpty(input.value) else {
           return nil
         }
-        return input.value
+        let rowVersion = input.closest("tr")?.getAttribute(data("row-version")) ?? ""
+        return (id: input.value, rowVersion: rowVersion)
       }
     }
 
@@ -235,10 +240,11 @@
 
     private func handleBulkDelete() {
       guard !deleting else { return }
-      let ids = getSelectedIDs()
-      guard !ids.isEmpty, !stringIsEmpty(baseRoute), !stringIsEmpty(urlPath) else { return }
+      let targets = getSelectedTargets()
+      guard !targets.isEmpty, !stringIsEmpty(baseRoute), !stringIsEmpty(urlPath) else { return }
+      let ids = targets.map { $0.id }
 
-      let count = ids.count
+      let count = targets.count
       let message =
         count == 1
         ? "Are you sure you want to delete this item?"
@@ -248,7 +254,6 @@
       if confirmed {
         deleting = true
         updateButtonStates()
-        let idsParam = encodeURIComponent(AdminDeletePayload.encode(ids))
         // A POST, never a link: a GET that deletes can be triggered from
         // another site, which the sign-in cookie (SameSite=Lax) follows.
         let listURL = stringJoin([baseRoute, "/", AdminPathEncoding.segment(urlPath)], separator: "")
@@ -257,9 +262,9 @@
           headers: [
             ("Accept", "application/json"),
             ("X-Requested-With", "fetch"),
-            ("Content-Type", "application/x-www-form-urlencoded"),
+            ("Content-Type", "application/json"),
           ],
-          body: .text(stringJoin(["ids=", idsParam], separator: ""))
+          body: .text(AdminDeletePayload.encodeTargets(targets))
         )
         window.fetch(stringJoin([listURL, "/delete"], separator: ""), options) { [self] response in
           if AdminFetchResponseCheck.isDeleteRowsSuccess(

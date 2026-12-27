@@ -60,7 +60,7 @@
           h2 { "Turn off MFA" }
             .class("manage-mfa-section-title")
           p {
-            "The secret and the recovery codes are deleted, and the console asks you to set MFA up again."
+            "The secret and the recovery codes are deleted. Your account will no longer ask for an authenticator code at sign-in; admin accounts are asked to set MFA up again before entering the console."
           }
           .class("manage-mfa-section-text")
           form {
