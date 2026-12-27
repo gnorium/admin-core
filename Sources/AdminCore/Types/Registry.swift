@@ -18,19 +18,34 @@
 
     private init() {}
 
-    /// Registers a model admin under its ``ModelAdmin/urlPath``.
-    public func register<T: ModelAdmin>(_ admin: T) {
-      let entry = AnyModelAdmin(admin)
+    /// Registers a model admin under its ``ModelAdmin/urlPath`` after validating field uniqueness.
+    ///
+    /// Constructs and validates ``AnyModelAdmin`` before acquiring the registry lock so
+    /// ``ModelAdmin`` getters may safely query ``Registry/shared``.
+    @discardableResult
+    public func register<T: ModelAdmin>(_ admin: T) -> Result<AnyModelAdmin, AdminRegistrationError> {
+      let entry: AnyModelAdmin
+      do {
+        entry = try AnyModelAdmin(validating: admin)
+      } catch {
+        return .failure(error)
+      }
       lock.lock()
       defer { lock.unlock() }
       admins[entry.urlPath] = entry
+      return .success(entry)
     }
 
-    /// All registered admins, sorted by plural model name.
+    /// All registered admins, sorted by plural model name then ``ModelAdmin/urlPath``.
     public func allAdmins() -> [AnyModelAdmin] {
       lock.lock()
       defer { lock.unlock() }
-      return Array(admins.values).sorted { $0.modelNamePlural < $1.modelNamePlural }
+      return Array(admins.values).sorted {
+        if $0.modelNamePlural != $1.modelNamePlural {
+          return $0.modelNamePlural < $1.modelNamePlural
+        }
+        return $0.urlPath < $1.urlPath
+      }
     }
 
     /// Looks up an admin by URL path segment.

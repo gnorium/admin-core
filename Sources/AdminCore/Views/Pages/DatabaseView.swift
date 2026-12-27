@@ -20,11 +20,11 @@
     public init(
       title: String = "Database",
       subtitle: String = "Direct access to database tables. Use with caution.",
-      baseURL: String = "/admin-console/database"
+      baseURL: String? = nil
     ) {
       self.title = title
       self.subtitle = subtitle
-      self.baseURL = baseURL
+      self.baseURL = baseURL ?? Configuration.shared.route("database")
     }
   }
 
@@ -83,7 +83,9 @@
               id: table.name,
               cells: [
                 "index": DOM.Text("\(index + 1)"),
-                "table": LinkView(url: "\(config.baseURL)/\(AdminPathEncoding.segment(table.name))") { table.name }.build(),
+                "table": config.baseURL.isEmpty
+                  ? DOM.Text(table.name)
+                  : LinkView(url: "\(config.baseURL)/\(AdminPathEncoding.segment(table.name))") { table.name }.build(),
                 "rows": span { formatNumberWithCommas(table.rowCount) }
                   .data("sort-value", "\(table.rowCount)")
                   .build(),

@@ -40,17 +40,136 @@ internal enum TableBrowserDeletePrompt {
 
     /// Creates table browser configuration.
     public init(
-      baseURL: String = "/admin-console/database",
-      backURL: String = "/admin-console/database",
+      baseURL: String? = nil,
+      backURL: String? = nil,
       backLabel: String = "Back to tables",
       editable: Bool = true,
       primaryKey: String = "id"
     ) {
-      self.baseURL = baseURL
-      self.backURL = backURL
+      let defaultBase = Configuration.shared.route("database")
+      self.baseURL = baseURL ?? defaultBase
+      self.backURL = backURL ?? defaultBase
       self.backLabel = backLabel
       self.editable = editable
       self.primaryKey = primaryKey
+    }
+  }
+
+  /// Schema-derived metadata for one database table column (`Contract C6`).
+  ///
+  /// ``TableRowCreatorView`` excludes columns strictly by `isGenerated || isReadOnly`,
+  /// never by hardcoded column names such as `"id"`.
+  public struct TableColumnMetadata: Sendable, Equatable {
+    /// SQL column name.
+    public let name: String
+    /// Whether the column is part of the primary key.
+    public let isPrimaryKey: Bool
+    /// Whether values are generated (`SERIAL`, `IDENTITY`, `GENERATED ALWAYS`, or sequence default).
+    public let isGenerated: Bool
+    /// Whether the column is system-managed and non-editable (e.g. `content_hash`, `created_at`, `updated_at`).
+    public let isReadOnly: Bool
+    /// Whether the column permits SQL `NULL`.
+    public let isNullable: Bool
+    /// Whether the column defines a server default expression.
+    public let hasDefault: Bool
+
+    public init(
+      name: String,
+      isPrimaryKey: Bool = false,
+      isGenerated: Bool = false,
+      isReadOnly: Bool = false,
+      isNullable: Bool = false,
+      hasDefault: Bool = false
+    ) {
+      self.name = name
+      self.isPrimaryKey = isPrimaryKey
+      self.isGenerated = isGenerated
+      self.isReadOnly = isReadOnly
+      self.isNullable = isNullable
+      self.hasDefault = hasDefault
+    }
+  }
+
+  /// Overflow-safe ordinal numbering and synthetic column key allocation.
+  internal enum AdminTableOrdinal {
+    /// Computes 1-based `(currentPage - 1) * perPage + rowIndex + 1` without integer overflow.
+    static func rowNumberString(currentPage: Int, perPage: Int, rowIndex: Int) -> String {
+      let p = UInt64(max(1, currentPage) - 1)
+      let pp = UInt64(max(1, perPage))
+      let offset = UInt64(max(0, rowIndex))
+      let mul = p.multipliedReportingOverflow(by: pp)
+      if !mul.overflow {
+        let add1 = mul.partialValue.addingReportingOverflow(offset)
+        if !add1.overflow {
+          let add2 = add1.partialValue.addingReportingOverflow(1)
+          if !add2.overflow {
+            return String(add2.partialValue)
+          }
+        }
+      }
+      // Exact base-10 fallback for extreme combinations (e.g. Int.max × Int.max).
+      var digits: [UInt8] = [1]
+      let pDigits = Array(String(p).utf8).map { $0 - 48 }
+      let ppDigits = Array(String(pp).utf8).map { $0 - 48 }
+      if p > 0 && pp > 0 {
+        var product = [UInt8](repeating: 0, count: pDigits.count + ppDigits.count)
+        for i in stride(from: pDigits.count - 1, through: 0, by: -1) {
+          var carry: UInt16 = 0
+          for j in stride(from: ppDigits.count - 1, through: 0, by: -1) {
+            let idx = i + j + 1
+            let sum = UInt16(product[idx]) + UInt16(pDigits[i]) * UInt16(ppDigits[j]) + carry
+            product[idx] = UInt8(sum % 10)
+            carry = sum / 10
+          }
+          product[i] = UInt8(UInt16(product[i]) + carry)
+        }
+        var firstNonZero = 0
+        while firstNonZero < product.count - 1 && product[firstNonZero] == 0 {
+          firstNonZero += 1
+        }
+        digits = Array(product[firstNonZero...])
+        // Add 1 + offset
+        let addValue = UInt128AddOne(offset)
+        digits = addDecimal(digits, addValue)
+      } else {
+        digits = addDecimal(digits, Array(String(offset).utf8).map { $0 - 48 })
+      }
+      return String(decoding: digits.map { $0 + 48 }, as: UTF8.self)
+    }
+
+    private static func UInt128AddOne(_ value: UInt64) -> [UInt8] {
+      let base = Array(String(value).utf8).map { $0 - 48 }
+      return addDecimal(base, [1])
+    }
+
+    private static func addDecimal(_ lhs: [UInt8], _ rhs: [UInt8]) -> [UInt8] {
+      var out: [UInt8] = []
+      out.reserveCapacity(max(lhs.count, rhs.count) + 1)
+      var i = lhs.count - 1
+      var j = rhs.count - 1
+      var carry: UInt8 = 0
+      while i >= 0 || j >= 0 || carry > 0 {
+        let a: UInt8 = i >= 0 ? lhs[i] : 0
+        let b: UInt8 = j >= 0 ? rhs[j] : 0
+        let sum = a + b + carry
+        out.append(sum % 10)
+        carry = sum / 10
+        i -= 1
+        j -= 1
+      }
+      return out.reversed()
+    }
+
+    /// Returns a synthetic column ID guaranteed not to collide with any real column name.
+    static func syntheticOrdinalColumnID(avoiding columns: [String]) -> String {
+      let existing = Set(columns)
+      let base = "__gnorium_ordinal__"
+      if !existing.contains(base) { return base }
+      var suffix = 1
+      while existing.contains("\(base)\(suffix)") {
+        suffix += 1
+      }
+      return "\(base)\(suffix)"
     }
   }
 
@@ -161,17 +280,19 @@ internal enum TableBrowserDeletePrompt {
       self.tableName = tableName
       self.columns = columns
       self.rows = rows
-      self.totalCount = totalCount
-      self.currentPage = max(1, currentPage)
-      self.totalPages = max(1, totalPages)
+      self.totalCount = max(0, totalCount)
+      let normalizedTotalPages = max(1, totalPages)
+      self.totalPages = normalizedTotalPages
+      self.currentPage = min(max(1, currentPage), normalizedTotalPages)
       self.perPage = max(1, perPage)
       self.config = config
     }
 
     public func build() -> DOM.Node {
+      let ordinalColumnID = AdminTableOrdinal.syntheticOrdinalColumnID(avoiding: columns)
       let tableColumns: [TableView.Column] =
         [
-          TableView.Column(id: "#", label: "#", width: px(50))
+          TableView.Column(id: ordinalColumnID, label: "#", width: px(50))
         ]
         + columns.map { column in
           TableView.Column(id: column, label: column, width: px(150))
@@ -184,12 +305,16 @@ internal enum TableBrowserDeletePrompt {
         return AdminTableIdentity.validRowID(row.cells[config.primaryKey])
       }
       let hasActionableRows = resolvedRowIDs.contains { $0 != nil }
-      let canEditRows = config.editable && hasActionableRows
+      let canEditRows = config.editable && canBuildDetailURL && hasActionableRows
 
       let tableRows: [TableView.Row] = zip(rows.enumerated(), resolvedRowIDs).map { entry, rowID in
         let (index, row) = entry
-        let displayRowNumber = (currentPage - 1) * perPage + index + 1
-        var cells: [String: String] = ["#": "\(displayRowNumber)"]
+        let displayRowNumber = AdminTableOrdinal.rowNumberString(
+          currentPage: currentPage,
+          perPage: perPage,
+          rowIndex: index
+        )
+        var cells: [String: String] = [ordinalColumnID: displayRowNumber]
         for column in columns {
           cells[column] = row.cells[column] ?? ""
         }
@@ -210,7 +335,7 @@ internal enum TableBrowserDeletePrompt {
           cells: cells,
           url: detailURL,
           dataAttributes: rowDataAttributes,
-          selectionLabel: "Select row \(rowID ?? String(displayRowNumber))"
+          selectionLabel: "Select row \(rowID ?? displayRowNumber)"
         )
       }
 
@@ -298,7 +423,7 @@ internal enum TableBrowserDeletePrompt {
         }
 
         // Pagination
-        if totalPages > 1 {
+        if totalPages > 1 && canBuildDetailURL {
           PaginationView(
             currentPage: currentPage,
             totalPages: totalPages,

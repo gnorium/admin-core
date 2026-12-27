@@ -192,17 +192,38 @@
       )
     }
 
+    /// Multi-select dropdown.
+    public static func multiSelect(
+      _ name: String,
+      label: String,
+      options: [(String, String)],
+      required: Bool = false,
+      placeholder: String? = nil,
+      helpText: String? = nil
+    ) -> FieldConfig {
+      FieldConfig(
+        name: name,
+        label: label,
+        fieldType: .multiSelect,
+        required: required,
+        helpText: helpText,
+        placeholder: placeholder,
+        options: options
+      )
+    }
+
     /// Tag / chip list field.
     public static func tags(
       _ name: String,
       label: String,
+      required: Bool = false,
       helpText: String? = nil
     ) -> FieldConfig {
       FieldConfig(
         name: name,
         label: label,
         fieldType: .tags,
-        required: false,
+        required: required,
         helpText: helpText
       )
     }

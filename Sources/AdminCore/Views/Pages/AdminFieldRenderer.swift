@@ -172,7 +172,101 @@ public enum AdminPathEncoding {
   }
 }
 
+/// Disjoint structured form-field namespaces for row editing (`Contract C6`).
+///
+/// Column names are encoded via ``AdminPathEncoding/segment(_:)`` inside bracketed
+/// prefixes so no SQL column (`_id`, `_row_version`, `_null_foo`, `__gnorium_meta[id]`,
+/// etc.) can collide with row identity, optimistic-locking, or NULL metadata.
+/// Compiled for both `#if SERVER` and `#if CLIENT` (Embedded Swift WASI).
+public enum AdminRowEditForm {
+  public static let metaPrefix = "__gnorium_meta["
+  public static let metaID = "__gnorium_meta[id]"
+  public static let metaRowVersion = "__gnorium_meta[row_version]"
+  public static let metaChanged = "__gnorium_meta[changed]"
+  public static let columnPrefix = "__gnorium_col["
+  public static let nullPrefix = "__gnorium_null["
+  public static let origHashPrefix = "__gnorium_orig_hash["
+
+  /// Form parameter name for a column's value (`__gnorium_col[<seg>]`).
+  public static func columnKey(_ column: String) -> String {
+    stringJoin([columnPrefix, AdminPathEncoding.segment(column), "]"], separator: "")
+  }
+
+  /// Form parameter name for a column's explicit SQL NULL checkbox (`__gnorium_null[<seg>]`).
+  public static func nullKey(_ column: String) -> String {
+    stringJoin([nullPrefix, AdminPathEncoding.segment(column), "]"], separator: "")
+  }
+
+  /// Form parameter name for an optional column baseline digest (`__gnorium_orig_hash[<seg>]`).
+  public static func origHashKey(_ column: String) -> String {
+    stringJoin([origHashPrefix, AdminPathEncoding.segment(column), "]"], separator: "")
+  }
+
+  /// Exact UTF-8 byte equality (never applies Unicode canonical folding).
+  public static func utf8Equal(_ lhs: String, _ rhs: String) -> Bool {
+    lhs.utf8.elementsEqual(rhs.utf8)
+  }
+
+  /// Replaces HTML form CRLF (`\r\n`) pairs with LF (`\n`) using UTF-8 bytes.
+  public static func normalizeCRLF(_ value: String) -> String {
+    let bytes = Array(value.utf8)
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count)
+    var i = 0
+    while i < bytes.count {
+      if bytes[i] == 0x0D && i + 1 < bytes.count && bytes[i + 1] == 0x0A {
+        out.append(0x0A)
+        i += 2
+      } else {
+        out.append(bytes[i])
+        i += 1
+      }
+    }
+    return String(decoding: out, as: UTF8.self)
+  }
+
+  /// True when `lhs` and `rhs` match after normalizing `\r\n` to `\n` (for untouched no-JS form values).
+  public static func crlfNormalizedEqual(_ lhs: String, _ rhs: String) -> Bool {
+    normalizeCRLF(lhs).utf8.elementsEqual(normalizeCRLF(rhs).utf8)
+  }
+}
+
+/// Pure UTF-8 slug generator shared by `AdminFieldHydration` and host unit tests.
+public enum AdminSlugGenerator {
+  public static func slugify(_ raw: String) -> String {
+    let bytes = Array(raw.utf8)
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count)
+    var pendingSeparator = false
+
+    for byte in bytes {
+      if byte >= 0x41 && byte <= 0x5A {  // A-Z
+        if pendingSeparator && !out.isEmpty { out.append(0x2D) }
+        pendingSeparator = false
+        out.append(byte &+ 32)
+      } else if (byte >= 0x61 && byte <= 0x7A) || (byte >= 0x30 && byte <= 0x39) || byte >= 0x80 {
+        if pendingSeparator && !out.isEmpty { out.append(0x2D) }
+        pendingSeparator = false
+        out.append(byte)
+      } else if byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D || byte == 0x2D
+        || byte == 0x5F || byte == 0x2F || byte == 0x2E || byte == 0x2C || byte == 0x3A
+        || byte == 0x3B || byte == 0x21 || byte == 0x3F || byte == 0x28 || byte == 0x29
+        || byte == 0x5B || byte == 0x5D || byte == 0x7B || byte == 0x7D
+      {
+        pendingSeparator = !out.isEmpty
+      } else {
+        // Other ASCII punctuation acts as word break.
+        pendingSeparator = !out.isEmpty
+      }
+    }
+
+    return String(decoding: out, as: UTF8.self)
+  }
+}
+
 #if SERVER
+  import CSSBuilder
+  import DesignTokens
   import DOMBuilder
   import HTMLBuilder
   import WebComponents
@@ -180,8 +274,15 @@ public enum AdminPathEncoding {
 
   enum AdminFieldRenderer {
     @HTMLBuilder
-    static func render(_ field: FieldConfig, value: String) -> [DOM.Node] {
+    static func render(
+      _ field: FieldConfig,
+      value: String,
+      multiValues: [String] = [],
+      isCreate: Bool = false,
+      nameOverride: String? = nil
+    ) -> [DOM.Node] {
       let fieldID = "field-\(field.name)"
+      let effectiveName = nameOverride ?? field.name
       let placeholder = field.placeholder ?? field.label
 
       switch field.fieldType {
@@ -189,7 +290,7 @@ public enum AdminPathEncoding {
         input()
           .type(.hidden)
           .id(fieldID)
-          .name(field.name)
+          .name(effectiveName)
           .value(value)
 
       case .checkbox:
@@ -199,7 +300,7 @@ public enum AdminPathEncoding {
         } input: {
           CheckboxView(
             id: fieldID,
-            name: field.name,
+            name: effectiveName,
             value: true,
             checked: isChecked,
             disabled: field.readOnly,
@@ -223,11 +324,12 @@ public enum AdminPathEncoding {
         } input: {
           SelectView(
             id: fieldID,
-            name: field.name,
+            name: effectiveName,
             menuItems: items,
             selectedValue: value.isEmpty ? nil : value,
             defaultLabel: placeholder,
-            disabled: field.readOnly
+            disabled: field.readOnly,
+            ariaRequired: field.required
           )
         } helpText: {
           if let help = field.helpText, !help.isEmpty {
@@ -242,13 +344,193 @@ public enum AdminPathEncoding {
           required: field.required
         )
 
+      case .multiSelect:
+        let effectiveSelected = !multiValues.isEmpty ? multiValues : (value.isEmpty ? [] : [value])
+        let selectedSet = Set(effectiveSelected)
+        FieldView(id: fieldID, optional: !field.required) {
+          field.label
+        } input: {
+          div {
+            var selectEl = select {
+              for (optionValue, optionLabel) in field.options ?? [] {
+                option(optionLabel)
+                  .value(optionValue)
+                  .selected(selectedSet.contains(optionValue))
+              }
+            }
+            .id(fieldID)
+            .name(effectiveName)
+            .multiple(true)
+            .required(field.required && !field.readOnly)
+            .class("admin-multiselect-control")
+            if field.readOnly {
+              selectEl = selectEl.disabled(true).addingAttribute("aria-disabled", "true")
+            }
+            selectEl
+            if field.readOnly {
+              for selectedValue in effectiveSelected {
+                input()
+                  .type(.hidden)
+                  .name(effectiveName)
+                  .value(selectedValue)
+              }
+            }
+          }
+          .class("admin-multiselect-field")
+          .style {
+            selector("&") {
+              display(.flex)
+              flexDirection(.column)
+              gap(spacing8)
+            }
+            descendant(".admin-multiselect-control") {
+              width(perc(100))
+              minHeight(px(96))
+              padding(spacing8)
+              fontFamily(typographyFontSans)
+              fontSize(fontSizeMedium16)
+              lineHeight(lineHeightSmall22)
+              color(colorBase)
+              backgroundColor(backgroundColorBase)
+              border(borderWidthBase, .solid, borderColorInputBinary)
+              borderRadius(borderRadiusBase)
+            }
+            descendant(".admin-multiselect-control:disabled") {
+              backgroundColor(backgroundColorDisabled)
+              borderColor(borderColorDisabled)
+              cursor(cursorNotAllowed)
+            }
+          }
+        } helpText: {
+          if let help = field.helpText, !help.isEmpty {
+            help
+          }
+        }
+
+      case .tags:
+        let effectiveTags = !multiValues.isEmpty ? multiValues : (value.isEmpty ? [] : [value])
+        FieldView(id: fieldID, optional: !field.required, isFieldset: true) {
+          field.label
+        } input: {
+          div {
+            div {
+              for tag in effectiveTags {
+                div {
+                  span { tag }
+                    .class("admin-tag-label")
+                  input()
+                    .type(.hidden)
+                    .name(effectiveName)
+                    .value(tag)
+                  if !field.readOnly {
+                    button { "−" }
+                      .type(.button)
+                      .class("admin-tag-remove")
+                      .ariaLabel("Remove \(tag)")
+                  }
+                }
+                .class("admin-tag-chip")
+              }
+            }
+            .class("admin-tags-list")
+
+            if !field.readOnly {
+              div {
+                input()
+                  .type(.text)
+                  .id("\(fieldID)-add")
+                  .placeholder(placeholder)
+                  .required(field.required && effectiveTags.isEmpty)
+                  .class("admin-tags-input")
+                  .ariaLabel("Add \(field.label)")
+                button { "+ Tag" }
+                  .type(.button)
+                  .class("admin-tag-add")
+              }
+              .class("admin-tags-entry")
+            }
+          }
+          .class("admin-tags-field")
+          .data("field-name", effectiveName)
+          .data("required", field.required ? "true" : "false")
+          .data("readonly", field.readOnly ? "true" : "false")
+          .style {
+            selector("&") {
+              display(.flex)
+              flexDirection(.column)
+              gap(spacing8)
+            }
+            descendant(".admin-tags-list") {
+              display(.flex)
+              flexWrap(.wrap)
+              gap(spacing8)
+            }
+            descendant(".admin-tag-chip") {
+              display(.inlineFlex)
+              alignItems(.center)
+              gap(spacing8)
+              paddingBlock(spacing4)
+              paddingInline(spacing8)
+              backgroundColor(backgroundColorNeutralSubtle)
+              border(borderWidthBase, .solid, borderColorSubtle)
+              borderRadius(borderRadiusBase)
+              fontFamily(typographyFontSans)
+              fontSize(fontSizeMedium16)
+              color(colorBase)
+            }
+            descendant(".admin-tag-remove") {
+              border(.none)
+              backgroundColor(.transparent)
+              color(colorSubtle)
+              cursor(.pointer)
+              padding(0)
+              fontSize(fontSizeMedium16)
+              lineHeight(lineHeightSmall22)
+            }
+            descendant(".admin-tags-entry") {
+              display(.flex)
+              gap(spacing8)
+              alignItems(.center)
+            }
+            descendant(".admin-tags-input") {
+              flex(1)
+              minWidth(0)
+              padding(spacing12)
+              fontFamily(typographyFontSans)
+              fontSize(fontSizeMedium16)
+              lineHeight(lineHeightSmall22)
+              color(colorBase)
+              backgroundColor(backgroundColorBase)
+              border(borderWidthBase, .solid, borderColorInputBinary)
+              borderRadius(borderRadiusBase)
+            }
+            descendant(".admin-tag-add") {
+              paddingBlock(spacing12)
+              paddingInline(spacing16)
+              fontFamily(typographyFontSans)
+              fontSize(fontSizeMedium16)
+              fontWeight(fontWeightSemiBold)
+              color(colorBase)
+              backgroundColor(backgroundColorBase)
+              border(borderWidthBase, .solid, borderColorInputBinary)
+              borderRadius(borderRadiusBase)
+              cursor(.pointer)
+              whiteSpace(.nowrap)
+            }
+          }
+        } helpText: {
+          if let help = field.helpText, !help.isEmpty {
+            help
+          }
+        }
+
       case .textarea, .markdown:
         FieldView(id: fieldID, optional: !field.required) {
           field.label
         } input: {
           TextAreaView(
             id: fieldID,
-            name: field.name,
+            name: effectiveName,
             placeholder: placeholder,
             value: value,
             readonly: field.readOnly,
@@ -262,7 +544,36 @@ public enum AdminPathEncoding {
           }
         }
 
-      case .email, .url, .password, .number, .date, .datetime, .text, .slug, .tags, .multiSelect:
+      case .slug:
+        var slugAttributes: [(String, String)] = []
+        if let source = field.slugSource, !source.isEmpty {
+          slugAttributes.append(("data-slug-source", source))
+          slugAttributes.append(("data-slug-source-id", "field-\(source)"))
+          slugAttributes.append(("data-slug-mode", isCreate ? "create" : "edit"))
+          if !isCreate || !value.isEmpty {
+            slugAttributes.append(("data-slug-manual", "true"))
+          }
+        }
+        FieldView(id: fieldID, optional: !field.required) {
+          field.label
+        } input: {
+          TextInputView(
+            id: fieldID,
+            name: effectiveName,
+            placeholder: placeholder,
+            value: value,
+            type: .text,
+            readonly: field.readOnly,
+            required: field.required,
+            inputAttributes: slugAttributes
+          )
+        } helpText: {
+          if let help = field.helpText, !help.isEmpty {
+            help
+          }
+        }
+
+      case .email, .url, .password, .number, .date, .datetime, .text:
         let inputType: TextInputView.InputType = switch field.fieldType {
         case .email: .email
         case .url: .url
@@ -277,7 +588,7 @@ public enum AdminPathEncoding {
         } input: {
           TextInputView(
             id: fieldID,
-            name: field.name,
+            name: effectiveName,
             placeholder: placeholder,
             value: value,
             type: inputType,
@@ -349,6 +660,10 @@ public enum AdminPathEncoding {
         }
       }
 
+      if required, let selectView = firstElement(in: root, matchingClass: "select-view") {
+        setAttribute("data-required", "true", on: selectView)
+      }
+
       return root
     }
 
@@ -385,6 +700,237 @@ public enum AdminPathEncoding {
         element.attributes[index] = (name, value)
       } else {
         element.attributes.append((name, value))
+      }
+    }
+  }
+#endif
+
+#if CLIENT
+  import DOMBuilder
+  import HTMLBuilder
+  import WebAPIs
+  import WebTypes
+
+  /// Client hydration for admin form fields rendered by `AdminFieldRenderer`:
+  /// - Tag chip creation/removal submitting repeated `<input type="hidden">` values (`F180`)
+  /// - Slug auto-generation from `data-slug-source-id` during create until manual edit (`F181`)
+  /// - Required `SelectView` validation with inline error, `aria-invalid`, and focus (`F182`)
+  public class AdminFieldHydration: @unchecked Sendable {
+    public static nonisolated(unsafe) var instance: AdminFieldHydration?
+
+    public static func hydrateIfPresent() {
+      let hasTags = document.querySelector(".admin-tags-field") != nil
+      let hasSlug = document.querySelector("input[data-slug-source-id]") != nil
+      let hasRequiredSelect = document.querySelector(".select-view[data-required='true']") != nil
+      guard hasTags || hasSlug || hasRequiredSelect else { return }
+      if let instance {
+        instance.hydrateAll()
+      } else {
+        instance = AdminFieldHydration()
+      }
+    }
+
+    public init() {
+      hydrateAll()
+    }
+
+    private func hydrateAll() {
+      hydrateTagFields()
+      hydrateSlugFields()
+      hydrateRequiredSelects()
+    }
+
+    private func hydrateTagFields() {
+      for field in document.querySelectorAll(".admin-tags-field") {
+        guard !stringEquals(field.getAttribute(data("tags-hydrated")) ?? "", "true"),
+          !stringEquals(field.getAttribute(data("readonly")) ?? "", "true")
+        else { continue }
+        field.setAttribute(data("tags-hydrated"), "true")
+
+        let fieldName = field.getAttribute(data("field-name")) ?? ""
+        let isRequired = stringEquals(field.getAttribute(data("required")) ?? "", "true")
+        guard let listEl = field.querySelector(".admin-tags-list"),
+          let inputEl = field.querySelector(".admin-tags-input") as? HTML.HTMLInputElement,
+          let addBtn = field.querySelector(".admin-tag-add")
+        else { continue }
+
+        let syncRequired: @Sendable () -> Void = {
+          guard isRequired else { return }
+          let count = listEl.querySelectorAll(".admin-tag-chip").count
+          if count == 0 {
+            _ = inputEl.setAttribute("required", "required")
+          } else {
+            inputEl.removeAttribute("required")
+          }
+        }
+
+        for existingBtn in listEl.querySelectorAll(".admin-tag-remove") {
+          _ = existingBtn.addEventListener(.click) { _ in
+            if let chip = existingBtn.closest(".admin-tag-chip") {
+              chip.remove()
+              syncRequired()
+              field.dispatchEvent(CustomEvent(type: "change", detail: fieldName, bubbles: true))
+            }
+          }
+        }
+
+        let appendTag: @Sendable () -> Void = {
+          let tag = stringTrim(inputEl.value)
+          guard !stringIsEmpty(tag), !stringIsEmpty(fieldName) else { return }
+          let chip = document.createElement("div")
+          _ = chip.setAttribute("class", "admin-tag-chip")
+
+          let labelSpan = document.createElement("span")
+          _ = labelSpan.setAttribute("class", "admin-tag-label")
+          labelSpan.textContent = tag
+          chip.appendChild(labelSpan)
+
+          let hiddenInput = document.createElement("input")
+          _ = hiddenInput.setAttribute("type", "hidden")
+          _ = hiddenInput.setAttribute("name", fieldName)
+          _ = hiddenInput.setAttribute("value", tag)
+          chip.appendChild(hiddenInput)
+
+          let removeBtn = document.createElement("button")
+          _ = removeBtn.setAttribute("type", "button")
+          _ = removeBtn.setAttribute("class", "admin-tag-remove")
+          _ = removeBtn.setAttribute("aria-label", stringJoin(["Remove ", tag], separator: ""))
+          removeBtn.textContent = "−"
+          _ = removeBtn.addEventListener(.click) { _ in
+            chip.remove()
+            syncRequired()
+            field.dispatchEvent(CustomEvent(type: "change", detail: fieldName, bubbles: true))
+          }
+          chip.appendChild(removeBtn)
+
+          listEl.appendChild(chip)
+          inputEl.value = ""
+          syncRequired()
+          field.dispatchEvent(CustomEvent(type: "change", detail: fieldName, bubbles: true))
+        }
+
+        _ = addBtn.addEventListener(.click) { _ in
+          appendTag()
+        }
+        _ = inputEl.addEventListener(.keydown) { (event: Event) in
+          if stringEquals(event.key, "Enter") {
+            event.preventDefault()
+            appendTag()
+          }
+        }
+      }
+    }
+
+    private func hydrateSlugFields() {
+      for el in document.querySelectorAll("input[data-slug-source-id]") {
+        guard let slugInput = el as? HTML.HTMLInputElement,
+          !stringEquals(slugInput.getAttribute(data("slug-hydrated")) ?? "", "true")
+        else { continue }
+        slugInput.setAttribute(data("slug-hydrated"), "true")
+
+        guard stringEquals(slugInput.getAttribute(data("slug-mode")) ?? "", "create"),
+          !slugInput.hasAttribute("readonly"),
+          !slugInput.hasAttribute("disabled")
+        else { continue }
+
+        let sourceID = slugInput.getAttribute(data("slug-source-id")) ?? ""
+        guard !stringIsEmpty(sourceID) else { continue }
+
+        _ = slugInput.addEventListener(.input) { _ in
+          slugInput.setAttribute(data("slug-manual"), "true")
+        }
+
+        let scope = slugInput.closest("form")
+        var sourceEl: DOM.Element?
+        if let scope {
+          for candidate in scope.querySelectorAll("input, textarea") {
+            if let candidateID = candidate.getAttribute("id"), stringEquals(candidateID, sourceID) {
+              sourceEl = candidate
+              break
+            }
+          }
+        }
+        if sourceEl == nil {
+          sourceEl = document.getElementById(sourceID)
+        }
+        guard let sourceInput = sourceEl as? HTML.HTMLInputElement else { continue }
+
+        _ = sourceInput.addEventListener(.input) { _ in
+          guard !stringEquals(slugInput.getAttribute(data("slug-manual")) ?? "", "true") else { return }
+          slugInput.value = AdminSlugGenerator.slugify(sourceInput.value)
+        }
+      }
+    }
+
+    private func hydrateRequiredSelects() {
+      for selectView in document.querySelectorAll(".select-view[data-required='true']") {
+        guard !stringEquals(selectView.getAttribute(data("select-required-bound")) ?? "", "true"),
+          let handle = selectView.querySelector(".select-handle"),
+          let hiddenInput = selectView.querySelector(".select-hidden-input") as? HTML.HTMLInputElement,
+          let form = selectView.closest("form")
+        else { continue }
+        selectView.setAttribute(data("select-required-bound"), "true")
+
+        let handleID = handle.getAttribute("id") ?? "select"
+        let errorID = stringJoin([handleID, "-required-error"], separator: "")
+
+        let clearError: @Sendable () -> Void = {
+          handle.removeAttribute("aria-invalid")
+          selectView.removeAttribute("data-status")
+          if let existing = selectView.querySelector(".admin-select-error") {
+            existing.remove()
+          }
+          if let describedBy = handle.getAttribute("aria-describedby") {
+            let parts = stringSplit(describedBy, separator: " ").filter {
+              !stringIsEmpty($0) && !stringEquals($0, errorID)
+            }
+            if parts.isEmpty {
+              handle.removeAttribute("aria-describedby")
+            } else {
+              _ = handle.setAttribute("aria-describedby", stringJoin(parts, separator: " "))
+            }
+          }
+        }
+
+        let showError: @Sendable () -> Void = {
+          _ = handle.setAttribute("aria-invalid", "true")
+          _ = selectView.setAttribute("data-status", "error")
+          if selectView.querySelector(".admin-select-error") == nil {
+            let errorEl = document.createElement("p")
+            _ = errorEl.setAttribute("id", errorID)
+            _ = errorEl.setAttribute("class", "admin-select-error")
+            _ = errorEl.setAttribute("role", "alert")
+            errorEl.textContent = "Select an option."
+            selectView.appendChild(errorEl)
+          }
+          let existing = handle.getAttribute("aria-describedby") ?? ""
+          let parts = stringSplit(existing, separator: " ").filter { !stringIsEmpty($0) }
+          if !parts.contains(where: { stringEquals($0, errorID) }) {
+            var updated = parts
+            updated.append(errorID)
+            _ = handle.setAttribute("aria-describedby", stringJoin(updated, separator: " "))
+          }
+        }
+
+        _ = selectView.addEventListener("select-change") { _ in
+          if !stringIsEmpty(stringTrim(hiddenInput.value)) {
+            clearError()
+          }
+        }
+
+        _ = form.addEventListener(.submit) { (event: Event) in
+          guard !stringEquals(handle.getAttribute("aria-disabled") ?? "", "true") else { return }
+          if stringIsEmpty(stringTrim(hiddenInput.value)) {
+            let shouldFocus = !event.defaultPrevented
+            event.preventDefault()
+            showError()
+            if shouldFocus {
+              handle.focus()
+            }
+          } else {
+            clearError()
+          }
+        }
       }
     }
   }

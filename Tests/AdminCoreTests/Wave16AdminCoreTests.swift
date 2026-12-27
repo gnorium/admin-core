@@ -77,7 +77,7 @@ final class Wave16AdminCoreTests: XCTestCase {
     XCTAssertEqual(text(in: textSpan), "hello")
   }
 
-  // MARK: - ADMIN-01, ADMIN-02, ADMIN-03: TableRowEditorView _row_version, _null_<col>, custom PK
+  // MARK: - ADMIN-01, ADMIN-02, ADMIN-03: TableRowEditorView disjoint namespaces & custom PK
 
   func testTableRowEditorRendersRowVersionNullCheckboxesAndCustomPrimaryKeyOnly() throws {
     let view = TableRowEditorView(
@@ -100,38 +100,56 @@ final class Wave16AdminCoreTests: XCTestCase {
     let root = view.build()
     let all = elements(in: root)
 
-    // Hidden _row_version input carries exact optimistic concurrency token.
+    // Hidden __gnorium_meta[row_version] input carries exact optimistic concurrency token.
     let versionInput = try XCTUnwrap(
-      all.first { $0.tag == "input" && attribute("name", in: $0) == "_row_version" }
+      all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.metaRowVersion }
     )
     XCTAssertEqual(attribute("type", in: versionInput), "hidden")
     XCTAssertEqual(attribute("value", in: versionInput), "deadbeef0123456789abcdef")
 
+    // Hidden __gnorium_meta[id] and __gnorium_meta[changed] are always emitted.
+    let idMetaInput = try XCTUnwrap(
+      all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.metaID }
+    )
+    XCTAssertEqual(attribute("value", in: idMetaInput), "2026")
+    let changedInput = try XCTUnwrap(
+      all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.metaChanged }
+    )
+    XCTAssertEqual(attribute("value", in: changedInput), "")
+
+    // Legacy colliding `_row_version` / `_null_*` keys are completely removed.
+    XCTAssertNil(all.first { attribute("name", in: $0) == "_row_version" })
+    XCTAssertNil(all.first { attribute("name", in: $0) == "_null_note" })
+
     // Configured PK (`year`) is read-only; non-PK `id` remains editable!
-    let yearInput = try XCTUnwrap(all.first { $0.tag == "input" && attribute("name", in: $0) == "year" })
+    let yearInput = try XCTUnwrap(
+      all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.columnKey("year") }
+    )
     XCTAssertNotNil(attribute("readonly", in: yearInput), "Configured PK `year` must be readonly")
 
-    let idInput = try XCTUnwrap(all.first { $0.tag == "input" && attribute("name", in: $0) == "id" })
+    let idInput = try XCTUnwrap(
+      all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.columnKey("id") }
+    )
     XCTAssertNil(attribute("readonly", in: idInput), "Non-PK column named `id` must remain editable when primaryKey is `year`")
 
-    // Nullable non-PK `note` (currently NULL) renders checked `_null_note` checkbox.
+    // Nullable non-PK `note` (currently NULL) renders checked `__gnorium_null[note]` checkbox.
     let nullNoteCheckbox = try XCTUnwrap(
-      all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_note" }
+      all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.nullKey("note") }
     )
     XCTAssertEqual(attribute("type", in: nullNoteCheckbox), "checkbox")
     XCTAssertEqual(attribute("value", in: nullNoteCheckbox), "1")
     XCTAssertNotNil(attribute("checked", in: nullNoteCheckbox))
 
-    // Nullable non-PK `empty_note` (currently "") renders UNCHECKED `_null_empty_note` checkbox.
+    // Nullable non-PK `empty_note` (currently "") renders UNCHECKED `__gnorium_null[empty_note]` checkbox.
     let emptyNoteCheckbox = try XCTUnwrap(
-      all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_empty_note" }
+      all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.nullKey("empty_note") }
     )
     XCTAssertEqual(attribute("type", in: emptyNoteCheckbox), "checkbox")
     XCTAssertNil(attribute("checked", in: emptyNoteCheckbox))
 
-    // Non-nullable `source_url` and PK `year` must NOT render `_null_*` checkboxes.
-    XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_source_url" })
-    XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_year" })
+    // Non-nullable `source_url` and PK `year` must NOT render `__gnorium_null[*]` checkboxes.
+    XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.nullKey("source_url") })
+    XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.nullKey("year") })
   }
 
   // MARK: - ADMIN-04: Fetch mutation response validation rejects HTML redirects & unexpected 2xx
@@ -305,12 +323,12 @@ final class Wave16AdminCoreTests: XCTestCase {
       )
     )
 
-    // Row deletion responses — valid
-    XCTAssertTrue(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 204, body: ""))
+    // Row deletion responses — valid strict HTTP 200 JSON contract (`Contract C6`)
     XCTAssertTrue(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#
+        body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#,
+        requestedIDs: ["2026"]
       )
     )
     XCTAssertTrue(
@@ -322,13 +340,37 @@ final class Wave16AdminCoreTests: XCTestCase {
     XCTAssertTrue(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount": 2, "deletedIDs": ["a", "b"]}"#
+        body: #"{"deletedCount": 2, "deletedIDs": ["a", "b"]}"#,
+        requestedIDs: ["b", "a"]
       )
     )
-    XCTAssertTrue(
+
+    // Row deletion responses — 204, missing deletedIDs, count mismatch, non-JSON, redirected
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 204, body: ""))
+    XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
         body: #"{"deletedCount": 1}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount": 2, "deletedIDs": ["a"]}"#
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#,
+        contentType: "text/html; charset=utf-8"
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#,
+        redirected: true
       )
     )
 

@@ -36,30 +36,94 @@ internal enum AdminFetchResponseCheck {
     return hasUserID && hasStatus && hasSucceeded
   }
 
-  static func isDeleteRowsSuccess(status: Int, body: String) -> Bool {
-    if status == 204 { return true }
-    guard status == 200 else { return false }
+  static func isJSONContentType(_ contentType: String?) -> Bool {
+    guard let contentType else { return false }
+    let trimmed = stringLowercased(stringTrim(contentType))
+    if stringEquals(trimmed, "application/json") { return true }
+    return stringStartsWith(trimmed, "application/json;")
+      || stringStartsWith(trimmed, "application/json ")
+      || stringStartsWith(trimmed, "application/json\t")
+  }
+
+  static func isDeleteRowsSuccess(
+    status: Int,
+    body: String,
+    requestedIDs: [String]? = nil,
+    contentType: String? = "application/json",
+    redirected: Bool = false
+  ) -> Bool {
+    guard !redirected, status == 200, isJSONContentType(contentType) else { return false }
     guard case .success(let members) = parseJSONObjectMembers(body) else { return false }
 
-    var hasDeletedCount = false
-    var hasDeletedIDs = false
+    var deletedCount: Int?
+    var deletedIDs: [String]?
 
     for (key, rawValue) in members {
       if stringEquals(key, "deletedCount") {
-        if hasDeletedCount { return false }
-        guard let _ = parseNonNegativeJSONInt(rawValue) else { return false }
-        hasDeletedCount = true
+        if deletedCount != nil { return false }
+        guard let parsedCount = parseNonNegativeJSONInt(rawValue) else { return false }
+        deletedCount = parsedCount
       } else if stringEquals(key, "deletedIDs") {
-        if hasDeletedIDs { return false }
+        if case .some = deletedIDs { return false }
         guard case .success(let items) = parseJSONArrayElements(rawValue) else { return false }
+        var decoded: [String] = []
+        decoded.reserveCapacity(items.count)
         for item in items {
-          guard let _ = jsonStringLiteral(item) else { return false }
+          guard let value = jsonStringLiteral(item), !stringIsEmpty(value) else { return false }
+          decoded.append(value)
         }
-        hasDeletedIDs = true
+        deletedIDs = decoded
       }
     }
 
-    return hasDeletedCount
+    guard let count = deletedCount, let returnedIDs = deletedIDs else { return false }
+    guard count == returnedIDs.count else { return false }
+
+    // Reject duplicate returned IDs.
+    var seenReturned: [String] = []
+    seenReturned.reserveCapacity(returnedIDs.count)
+    for id in returnedIDs {
+      let key = normalizeIDForMatch(id)
+      if seenReturned.contains(where: { stringEquals($0, key) }) { return false }
+      seenReturned.append(key)
+    }
+
+    if let requestedIDs {
+      var expectedKeys: [String] = []
+      expectedKeys.reserveCapacity(requestedIDs.count)
+      for id in requestedIDs where !stringIsEmpty(id) {
+        let key = normalizeIDForMatch(id)
+        if !expectedKeys.contains(where: { stringEquals($0, key) }) {
+          expectedKeys.append(key)
+        }
+      }
+      guard !expectedKeys.isEmpty, expectedKeys.count == seenReturned.count else { return false }
+      for expected in expectedKeys {
+        if !seenReturned.contains(where: { stringEquals($0, expected) }) { return false }
+      }
+    }
+
+    return true
+  }
+
+  /// Normalizes canonical 36-byte UUID strings to lowercase for matching PostgreSQL `upper(pk::text)`
+  /// output against requested UUIDs while keeping all non-UUID IDs byte-exact.
+  private static func normalizeIDForMatch(_ raw: String) -> String {
+    let bytes = Array(raw.utf8)
+    guard bytes.count == 36 else { return raw }
+    for i in 0..<36 {
+      let b = bytes[i]
+      if i == 8 || i == 13 || i == 18 || i == 23 {
+        if b != 0x2D { return raw }
+      } else {
+        let isHex =
+          (b >= 0x30 && b <= 0x39)
+          || (b >= 0x41 && b <= 0x46)
+          || (b >= 0x61 && b <= 0x66)
+        if !isHex { return raw }
+      }
+    }
+    return stringLowercased(raw)
   }
 
   /// Parses an RFC 8259 non-negative integer token (`0`, `1`, `42`, …), rejecting
@@ -137,8 +201,8 @@ internal enum AdminFetchResponseCheck {
           }
           .class("row-detail-heading")
 
-          // Action buttons (shown only when the table is editable)
-          if config.editable {
+          // Action buttons (shown only when the table is editable and routed)
+          if config.editable && !config.baseURL.isEmpty && !tableName.isEmpty && !rowID.isEmpty {
             div {
               ButtonView(
                 label: "Edit", icon: IconView(icon: { s in PencilIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize),
@@ -338,7 +402,10 @@ internal enum AdminFetchResponseCheck {
             deleteBtn.setAttribute("aria-disabled", "true")
             // A POST, never a link: a GET that deletes can be triggered from
             // another site, which the sign-in cookie (SameSite=Lax) follows.
-            let tableURL = "\(self.baseURL)/\(encodeURIComponent(self.tableName))"
+            let tableURL = stringJoin(
+              [self.baseURL, "/", AdminPathEncoding.segment(self.tableName)],
+              separator: ""
+            )
             let options = RequestInit(
               method: "POST",
               headers: [
@@ -348,8 +415,12 @@ internal enum AdminFetchResponseCheck {
               ],
               body: .text("ids=\(encodeURIComponent(AdminDeletePayload.encode([self.rowID])))")
             )
-            window.fetch("\(tableURL)/delete", options) { response in
-              if AdminFetchResponseCheck.isDeleteRowsSuccess(status: response.status, body: response.text) {
+            window.fetch(stringJoin([tableURL, "/delete"], separator: ""), options) { response in
+              if AdminFetchResponseCheck.isDeleteRowsSuccess(
+                status: response.status,
+                body: response.text,
+                requestedIDs: [self.rowID]
+              ) {
                 window.location.href = tableURL
               } else {
                 self.deleting = false

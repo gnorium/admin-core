@@ -6,8 +6,6 @@
   import WebComponents
   import WebTypes
 
-  private var baseRoute: String { Configuration.shared.baseRoute }
-
   /// One navigation entry in ``AdminSidebarView``.
   public struct SidebarItem: Sendable {
     /// Visible label.
@@ -47,24 +45,35 @@
     public init(
       items: [SidebarItem]? = nil, bottomItems: [SidebarItem]? = nil, collapsed: Bool = false, class: String = ""
     ) {
-      self.items =
-        items ?? [
-          SidebarItem(
-            label: "Dashboard", url: baseRoute,
-            icon: { size in [IconView(icon: { s in LayoutDashboardIconView(size: s) }, size: size).build()] }),
-          SidebarItem(
-            label: "Users", url: "\(baseRoute)/users",
-            icon: { size in [IconView(icon: { s in UsersIconView(size: s) }, size: size).build()] }),
-          SidebarItem(
-            label: "Database", url: "\(baseRoute)/database",
-            icon: { size in [IconView(icon: { s in DatabaseIconView(size: s) }, size: size).build()] }),
-          SidebarItem(
-            label: "Invites", url: "\(baseRoute)/invites",
-            icon: { size in [IconView(icon: { s in UserPlusIconView(size: s) }, size: size).build()] }),
+      if let items {
+        self.items = items
+      } else {
+        let config = Configuration.shared
+        var defaults: [SidebarItem] = []
+        if !config.isEmpty {
+          defaults.append(
+            SidebarItem(
+              label: "Dashboard", url: config.dashboardRoute,
+              icon: { size in [IconView(icon: { s in LayoutDashboardIconView(size: s) }, size: size).build()] }))
+          defaults.append(
+            SidebarItem(
+              label: "Users", url: config.route("users"),
+              icon: { size in [IconView(icon: { s in UsersIconView(size: s) }, size: size).build()] }))
+          defaults.append(
+            SidebarItem(
+              label: "Database", url: config.route("database"),
+              icon: { size in [IconView(icon: { s in DatabaseIconView(size: s) }, size: size).build()] }))
+          defaults.append(
+            SidebarItem(
+              label: "Invites", url: config.route("invites"),
+              icon: { size in [IconView(icon: { s in UserPlusIconView(size: s) }, size: size).build()] }))
+        }
+        defaults.append(
           SidebarItem(
             label: "Security", url: "/account/authentication/setup",
-            icon: { size in [IconView(icon: { s in LockIconView(size: s) }, size: size).build()] }),
-        ]
+            icon: { size in [IconView(icon: { s in LockIconView(size: s) }, size: size).build()] }))
+        self.items = defaults
+      }
       self.bottomItems =
         bottomItems ?? [
           SidebarItem(

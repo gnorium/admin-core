@@ -3,16 +3,23 @@
 internal enum CopyableCodeFeedback {
   static let copiedAriaLabel = "Copied"
   static let copiedAnnouncement = "Copied."
-  static let failedAnnouncement = "Could not copy automatically. Text selected to copy manually."
+  static let selectedAnnouncement = "Could not copy automatically. Text selected to copy manually."
+  static let failedAnnouncement = "Could not copy or select text."
 
   static func state(
     success: Bool,
+    selectionSucceeded: Bool = false,
     defaultLabel: String
   ) -> (copied: Bool, ariaLabel: String, announcement: String, shouldSelectText: Bool) {
     if success {
       return (true, copiedAriaLabel, copiedAnnouncement, false)
     }
-    return (false, defaultLabel, failedAnnouncement, true)
+    return (
+      false,
+      defaultLabel,
+      selectionSucceeded ? selectedAnnouncement : failedAnnouncement,
+      true
+    )
   }
 }
 
@@ -138,12 +145,14 @@ internal enum CopyableCodeFeedback {
           }
           window.navigator.clipboard.writeText(from: code) { success in
             guard state.generation == expectedGeneration else { return }
-            let feedback = CopyableCodeFeedback.state(success: success, defaultLabel: label)
+            let selected = success ? false : window.selectElementContents(code)
+            let feedback = CopyableCodeFeedback.state(
+              success: success,
+              selectionSucceeded: selected,
+              defaultLabel: label
+            )
             button.setAttribute(data("copied"), feedback.copied)
             button.setAttribute("aria-label", feedback.ariaLabel)
-            if feedback.shouldSelectText {
-              _ = window.navigator.clipboard.selectText(in: code)
-            }
             if let status {
               status.textContent = feedback.announcement
             }

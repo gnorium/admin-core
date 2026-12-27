@@ -52,6 +52,23 @@
     var listHeaders: [String: String] { get }
   }
 
+  /// Validation error raised when registering a misconfigured ``ModelAdmin``.
+  public enum AdminRegistrationError: Error, Sendable, Equatable, CustomStringConvertible {
+    /// ``ModelAdmin/listFields`` contained the same field name more than once.
+    case duplicateListField(modelName: String, urlPath: String, field: String)
+    /// ``ModelAdmin/editFields`` contained the same field name more than once.
+    case duplicateEditField(modelName: String, urlPath: String, field: String)
+
+    public var description: String {
+      switch self {
+      case .duplicateListField(let modelName, let urlPath, let field):
+        return "ModelAdmin '\(modelName)' (\(urlPath)) declares duplicate listField '\(field)'."
+      case .duplicateEditField(let modelName, let urlPath, let field):
+        return "ModelAdmin '\(modelName)' (\(urlPath)) declares duplicate editField '\(field)'."
+      }
+    }
+  }
+
   // MARK: - Defaults
 
   extension ModelAdmin {
@@ -68,7 +85,12 @@
     public var itemsPerPage: Int { 25 }
 
     public var listHeaders: [String: String] {
-      Dictionary(uniqueKeysWithValues: listFields.map { ($0, $0.capitalized) })
+      var headers: [String: String] = [:]
+      headers.reserveCapacity(listFields.count)
+      for field in listFields where headers[field] == nil {
+        headers[field] = field.capitalized
+      }
+      return headers
     }
   }
 
@@ -94,6 +116,42 @@
     public let itemsPerPage: Int
     /// List column headers.
     public let listHeaders: [String: String]
+
+    /// Wraps any ``ModelAdmin`` implementation after validating unique list and edit field names.
+    public init<T: ModelAdmin>(validating admin: T) throws(AdminRegistrationError) {
+      let modelName = admin.modelName
+      let modelNamePlural = admin.modelNamePlural
+      let urlPath = admin.urlPath
+      let listFields = admin.listFields
+      let editFields = admin.editFields
+
+      var seenListFields: Set<String> = []
+      seenListFields.reserveCapacity(listFields.count)
+      for field in listFields {
+        if !seenListFields.insert(field).inserted {
+          throw .duplicateListField(modelName: modelName, urlPath: urlPath, field: field)
+        }
+      }
+
+      var seenEditFields: Set<String> = []
+      seenEditFields.reserveCapacity(editFields.count)
+      for field in editFields {
+        if !seenEditFields.insert(field.name).inserted {
+          throw .duplicateEditField(modelName: modelName, urlPath: urlPath, field: field.name)
+        }
+      }
+
+      self.modelName = modelName
+      self.modelNamePlural = modelNamePlural
+      self.urlPath = urlPath
+      self.listFields = listFields
+      self.editFields = editFields
+      self.searchFields = admin.searchFields
+      self.defaultSortField = admin.defaultSortField
+      self.defaultSortAscending = admin.defaultSortAscending
+      self.itemsPerPage = admin.itemsPerPage
+      self.listHeaders = admin.listHeaders
+    }
 
     /// Wraps any ``ModelAdmin`` implementation.
     public init<T: ModelAdmin>(_ admin: T) {

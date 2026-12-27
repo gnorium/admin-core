@@ -37,5 +37,16 @@
       self.values = values
       self.multiValues = multiValues
     }
+
+    /// Returns repeated values for `fieldName`, falling back to a single non-empty scalar in `values` only when `multiValues[fieldName]` is absent.
+    public func valuesList(for fieldName: String) -> [String] {
+      if let list = multiValues[fieldName] {
+        return list
+      }
+      if let scalar = values[fieldName], !scalar.isEmpty {
+        return [scalar]
+      }
+      return []
+    }
   }
 #endif

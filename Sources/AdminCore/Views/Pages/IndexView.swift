@@ -24,7 +24,11 @@
     }
 
     public func build() -> DOM.Node {
-      TableView(
+      let config = Configuration.shared
+      let addURL = config.route("\(admin.urlPath)/new")
+      let dashboardBase = config.dashboardRoute
+
+      return TableView(
         captionContent: "",
         hideCaption: true,
         columns: admin.listFields.map { field in
@@ -61,12 +65,13 @@
                 disabled: true, size: .large, class: "bulk-delete-btn"),
               .init(
                 value: "add", label: "Add \(admin.modelName)",
-                url: "\(baseRoute)/\(admin.urlPath)/new",
+                disabled: addURL.isEmpty,
+                url: addURL.isEmpty ? nil : addURL,
                 buttonColor: .blue, weight: .solid, size: .large
               ),
             ],
             class: "index-actions",
-            data: ["base-route": baseRoute, "url-path": admin.urlPath]
+            data: ["base-route": dashboardBase, "url-path": admin.urlPath]
           )
         }
         .class("index-header")
@@ -108,7 +113,7 @@
           }
         }
       }
-      .render()
+      .build()
 
     }
   }
@@ -149,11 +154,12 @@
       rootEl = indexRoot
       _ = window.addEventListener("pageshow") { [self] _ in
         self.deleting = false
+        self.updateButtonStates()
       }
 
       // Read baseRoute and urlPath from server-rendered data attributes on .index-actions
       if let actions = indexRoot.querySelector(".index-actions") {
-        baseRoute = actions.getAttribute(data("base-route")) ?? "/admin-console"
+        baseRoute = actions.getAttribute(data("base-route")) ?? ""
         urlPath = actions.getAttribute(data("url-path")) ?? ""
       }
 
@@ -175,15 +181,16 @@
     }
 
     private func updateButtonStates() {
+      let hasBase = !stringIsEmpty(baseRoute) && !stringIsEmpty(urlPath)
       let selectedCount = getSelectedIDs().count
-      let hasSelection = selectedCount > 0
-      let singleSelection = selectedCount == 1
+      let hasSelection = selectedCount > 0 && hasBase
+      let singleSelection = selectedCount == 1 && hasBase
 
       if let btn = editBtn {
-        Self.setDisabled(btn, !singleSelection)
+        Self.setDisabled(btn, deleting || !singleSelection)
       }
       if let btn = deleteBtn {
-        Self.setDisabled(btn, !hasSelection)
+        Self.setDisabled(btn, deleting || !hasSelection)
       }
     }
 
@@ -210,39 +217,74 @@
 
     private func handleBulkEdit() {
       let ids = getSelectedIDs()
-      guard ids.count == 1, let firstID = ids.first, !stringIsEmpty(urlPath) else { return }
-      window.location.href = "\(baseRoute)/\(urlPath)/\(encodeURIComponent(firstID))/edit"
+      guard !deleting, ids.count == 1, let firstID = ids.first,
+        !stringIsEmpty(baseRoute), !stringIsEmpty(urlPath)
+      else { return }
+      window.location.href = stringJoin(
+        [
+          baseRoute,
+          "/",
+          AdminPathEncoding.segment(urlPath),
+          "/",
+          AdminPathEncoding.segment(firstID),
+          "/edit",
+        ],
+        separator: ""
+      )
     }
 
     private func handleBulkDelete() {
       guard !deleting else { return }
       let ids = getSelectedIDs()
-      guard !ids.isEmpty, !stringIsEmpty(urlPath) else { return }
+      guard !ids.isEmpty, !stringIsEmpty(baseRoute), !stringIsEmpty(urlPath) else { return }
 
       let count = ids.count
       let message =
         count == 1
         ? "Are you sure you want to delete this item?"
-        : "Are you sure you want to delete \(count) items?"
+        : stringJoin(["Are you sure you want to delete ", intToString(count), " items?"], separator: "")
 
       let confirmed = window.confirm(message)
       if confirmed {
         deleting = true
+        updateButtonStates()
         let idsParam = encodeURIComponent(AdminDeletePayload.encode(ids))
         // A POST, never a link: a GET that deletes can be triggered from
         // another site, which the sign-in cookie (SameSite=Lax) follows.
-        let listURL = "\(baseRoute)/\(urlPath)"
+        let listURL = stringJoin([baseRoute, "/", AdminPathEncoding.segment(urlPath)], separator: "")
         let options = RequestInit(
           method: "POST",
-          headers: [("Content-Type", "application/x-www-form-urlencoded")],
-          body: .text("ids=\(idsParam)")
+          headers: [
+            ("Accept", "application/json"),
+            ("X-Requested-With", "fetch"),
+            ("Content-Type", "application/x-www-form-urlencoded"),
+          ],
+          body: .text(stringJoin(["ids=", idsParam], separator: ""))
         )
-        window.fetch("\(listURL)/delete", options) { [self] response in
-          if response.ok {
+        window.fetch(stringJoin([listURL, "/delete"], separator: ""), options) { [self] response in
+          if AdminFetchResponseCheck.isDeleteRowsSuccess(
+            status: response.status,
+            body: response.text,
+            requestedIDs: ids
+          ) {
             window.location.href = listURL
           } else {
             self.deleting = false
-            window.alert("Could not delete items (HTTP \(response.status)).")
+            self.updateButtonStates()
+            if response.status == 401 || response.status == 403 {
+              window.alert(
+                stringJoin(
+                  ["Authentication or MFA verification is required to delete items (HTTP ", intToString(response.status), ")."],
+                  separator: ""
+                )
+              )
+            } else if response.status >= 200 && response.status < 300 {
+              window.alert("Could not delete items: unexpected server response (re-authenticate and try again).")
+            } else {
+              window.alert(
+                stringJoin(["Could not delete items (HTTP ", intToString(response.status), ")."], separator: "")
+              )
+            }
           }
         }
       }

@@ -92,13 +92,27 @@ final class Wave47AdminA11yClipboardAndMobileTests: XCTestCase {
     XCTAssertEqual(succeeded.announcement, "Copied.")
     XCTAssertFalse(succeeded.shouldSelectText)
 
-    let failed = CopyableCodeFeedback.state(success: false, defaultLabel: "Copy secret")
-    XCTAssertFalse(failed.copied)
-    XCTAssertEqual(failed.ariaLabel, "Copy secret")
+    let selected = CopyableCodeFeedback.state(
+      success: false,
+      selectionSucceeded: true,
+      defaultLabel: "Copy secret"
+    )
+    XCTAssertFalse(selected.copied)
+    XCTAssertEqual(selected.ariaLabel, "Copy secret")
     XCTAssertEqual(
-      failed.announcement,
+      selected.announcement,
       "Could not copy automatically. Text selected to copy manually."
     )
+    XCTAssertTrue(selected.shouldSelectText)
+
+    let failed = CopyableCodeFeedback.state(
+      success: false,
+      selectionSucceeded: false,
+      defaultLabel: "Copy secret"
+    )
+    XCTAssertFalse(failed.copied)
+    XCTAssertEqual(failed.ariaLabel, "Copy secret")
+    XCTAssertEqual(failed.announcement, "Could not copy or select text.")
     XCTAssertTrue(failed.shouldSelectText)
   }
 
@@ -332,7 +346,7 @@ final class Wave47AdminA11yClipboardAndMobileTests: XCTestCase {
 
     for column in ["publisher", "notes"] {
       let checkbox = try XCTUnwrap(
-        all.first { $0.tag == "input" && attribute("name", in: $0) == "_null_\(column)" }
+        all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.nullKey(column) }
       )
       let checkboxID = try XCTUnwrap(attribute("id", in: checkbox))
       let labelEl = try XCTUnwrap(labelsByFor[checkboxID], "Missing <label for=\"\(checkboxID)\">")

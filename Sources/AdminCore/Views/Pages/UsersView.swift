@@ -1,7 +1,13 @@
 import EmbeddedSwiftUtilities
 
-/// Pure WASM-safe confirmation prompt builder shared by `UsersHydration` and
-/// host unit tests.
+/// Pure WASM-safe confirmation prompt and button-state helpers shared by
+/// `UsersHydration` and host unit tests.
+internal enum UsersBulkActionState {
+  static func buttonsDisabled(inFlight: Bool, hasSelection: Bool, hasValidBaseURL: Bool) -> Bool {
+    inFlight || !hasSelection || !hasValidBaseURL
+  }
+}
+
 internal enum UsersBulkActionPrompt {
   static func confirmation(
     actionLabel: String,
@@ -117,7 +123,7 @@ internal enum UsersBulkActionPrompt {
     public init(
       title: String = "Users",
       subtitle: String = "Manage user accounts, roles, and security",
-      baseURL: String = "/admin-console/users",
+      baseURL: String? = nil,
       showMFAColumn: Bool = true,
       bulkActions: [BulkAction] = [
         BulkAction(label: "Suspend", cssClass: "bulk-suspend-btn", action: "suspend"),
@@ -126,7 +132,7 @@ internal enum UsersBulkActionPrompt {
     ) {
       self.title = title
       self.subtitle = subtitle
-      self.baseURL = baseURL
+      self.baseURL = baseURL ?? Configuration.shared.route("users")
       self.showMFAColumn = showMFAColumn
       self.bulkActions = bulkActions
     }
@@ -164,14 +170,16 @@ internal enum UsersBulkActionPrompt {
           active: users.filter { $0.status.lowercased() == "active" }.count
         )
       self.config = config
-      self.currentPage = currentPage
-      self.totalPages = totalPages
+      let normalizedTotalPages = max(1, totalPages)
+      self.totalPages = normalizedTotalPages
+      self.currentPage = min(max(1, currentPage), normalizedTotalPages)
     }
 
     public func build() -> DOM.Node {
       let canBuildDetailURL = !config.baseURL.isEmpty
       let resolvedIDs = users.map { AdminTableIdentity.validRowID($0.id) }
       let hasActionableUsers = resolvedIDs.contains { $0 != nil }
+      let canRunBulkActions = canBuildDetailURL && hasActionableUsers && !config.bulkActions.isEmpty
 
       let tableNode = TableView(
         captionContent: config.title,
@@ -202,11 +210,11 @@ internal enum UsersBulkActionPrompt {
             selectionLabel: selectionLabel
           )
         },
-        selectionMode: hasActionableUsers ? TableView.SelectionMode.multiple : nil,
+        selectionMode: canRunBulkActions ? TableView.SelectionMode.multiple : nil,
         class: "users-table"
       ) {
         // Bulk action buttons
-        if hasActionableUsers {
+        if canRunBulkActions {
           div {
             for action in config.bulkActions {
               ButtonView(
@@ -227,7 +235,7 @@ internal enum UsersBulkActionPrompt {
       } tfoot: {
       } footer: {
         // Pagination
-        if totalPages > 1 {
+        if totalPages > 1 && canBuildDetailURL {
           PaginationView(
             currentPage: currentPage,
             totalPages: totalPages,
@@ -401,7 +409,7 @@ internal enum UsersBulkActionPrompt {
 
     private var tableEl: DOM.Element?
     private var actionButtons: [DOM.Element] = []
-    private var baseURL: String = "/admin-console/users"
+    private var baseURL: String = ""
     private var inFlight: Bool = false
 
     public init() {
@@ -420,9 +428,7 @@ internal enum UsersBulkActionPrompt {
         self.updateButtonStates()
       }
 
-      if let configuredBase = root.getAttribute(data("base-url")), !stringIsEmpty(configuredBase) {
-        baseURL = configuredBase
-      }
+      baseURL = root.getAttribute(data("base-url")) ?? ""
 
       // Find all bulk action buttons and bind click handlers
       let buttons = root.querySelectorAll(".users-actions button")
@@ -497,7 +503,7 @@ internal enum UsersBulkActionPrompt {
     }
 
     private func handleBulkAction(action: String, label: String) {
-      guard !inFlight else { return }
+      guard !inFlight, !stringIsEmpty(baseURL) else { return }
       let selected = selectedUsers()
       guard !selected.isEmpty else { return }
       let ids = selected.map { $0.id }
@@ -508,18 +514,30 @@ internal enum UsersBulkActionPrompt {
       )
       guard window.confirm(prompt) else { return }
       inFlight = true
-      for button in actionButtons {
-        Self.setDisabled(button, true)
-      }
+      updateButtonStates()
       runBulkAction(ids: ids, index: 0, action: action, label: label)
     }
 
     private func runBulkAction(ids: [String], index: Int, action: String, label: String) {
+      guard !stringIsEmpty(baseURL) else {
+        inFlight = false
+        updateButtonStates()
+        return
+      }
       guard index < ids.count else {
         window.location.reload()
         return
       }
-      let url = "\(baseURL)/\(encodeURIComponent(ids[index]))/\(encodeURIComponent(action))"
+      let url = stringJoin(
+        [
+          baseURL,
+          "/",
+          AdminPathEncoding.segment(ids[index]),
+          "/",
+          AdminPathEncoding.segment(action),
+        ],
+        separator: ""
+      )
       let options = RequestInit(
         method: "POST",
         headers: [
@@ -531,18 +549,28 @@ internal enum UsersBulkActionPrompt {
         if AdminFetchResponseCheck.isModerationSuccess(status: response.status, body: response.text) {
           self.runBulkAction(ids: ids, index: index + 1, action: action, label: label)
         } else {
-          self.inFlight = false
-          self.updateButtonStates()
           if response.status == 401 || response.status == 403 {
-            window.alert("\(label) requires active administrator authentication (HTTP \(intToString(response.status))).")
+            window.alert(
+              stringJoin(
+                [label, " requires active administrator authentication (HTTP ", intToString(response.status), ")."],
+                separator: ""
+              )
+            )
           } else if response.status >= 200 && response.status < 300 {
-            window.alert("\(label) failed: unexpected server response (re-authenticate and try again).")
+            window.alert(
+              stringJoin([label, " failed: unexpected server response (re-authenticate and try again)."], separator: "")
+            )
           } else {
-            window.alert("\(label) failed (HTTP \(intToString(response.status))).")
+            window.alert(
+              stringJoin([label, " failed (HTTP ", intToString(response.status), ")."], separator: "")
+            )
           }
           if index > 0 {
-            // Earlier users in this batch already changed on the server; reload so the table reflects live state.
+            // Earlier users in this batch already changed on the server; keep controls disabled until reload completes.
             window.location.reload()
+          } else {
+            self.inFlight = false
+            self.updateButtonStates()
           }
         }
       }
@@ -550,8 +578,13 @@ internal enum UsersBulkActionPrompt {
 
     private func updateButtonStates() {
       let hasSelection = !selectedUsers().isEmpty
+      let disabled = UsersBulkActionState.buttonsDisabled(
+        inFlight: inFlight,
+        hasSelection: hasSelection,
+        hasValidBaseURL: !stringIsEmpty(baseURL)
+      )
       for button in actionButtons {
-        Self.setDisabled(button, !hasSelection)
+        Self.setDisabled(button, disabled)
       }
     }
 

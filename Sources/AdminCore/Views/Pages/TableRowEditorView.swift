@@ -84,32 +84,34 @@
         // Edit form
         form {
           let primaryKeyColumns: Set<String> =
-            config.primaryKey.isEmpty ? ["_id"] : ["_id", config.primaryKey]
+            config.primaryKey.isEmpty ? [] : [config.primaryKey]
           let systemFields = Set([
             "submission_schema_version", "content_hash", "created_at", "updated_at",
           ])
           let editableColumns = columns.filter { !systemFields.contains($0) }
 
-          // Hidden field for row ID (omitted only if raw mode already renders a
-          // read-only `_id` column so `_id` is never duplicated in form data).
-          if admin != nil || !editableColumns.contains("_id") {
-            input()
-              .type(.hidden)
-              .name("_id")
-              .value(rowID)
-          }
+          // Disjoint metadata namespace (`Contract C6`): always emitted, never
+          // suppressed by SQL columns named `_id`, `_row_version`, or `_null_*`.
+          input()
+            .type(.hidden)
+            .name(AdminRowEditForm.metaID)
+            .value(rowID)
 
-          // Canonical row revision token verified server-side under SELECT ... FOR UPDATE.
-          if admin != nil || !editableColumns.contains("_row_version") {
-            input()
-              .type(.hidden)
-              .name("_row_version")
-              .value(rowVersion)
-          }
+          input()
+            .type(.hidden)
+            .name(AdminRowEditForm.metaRowVersion)
+            .value(rowVersion)
+
+          input()
+            .type(.hidden)
+            .name(AdminRowEditForm.metaChanged)
+            .value("")
+            .class("table-editor-changed-fields")
 
           // Fields
           if let admin = admin {
             for field in admin.editFields {
+              let seg = AdminPathEncoding.segment(field.name)
               let effectiveField =
                 primaryKeyColumns.contains(field.name) && !field.readOnly
                 ? FieldConfig(
@@ -125,29 +127,40 @@
                   readOnly: true
                 )
                 : field
-              AdminFieldRenderer.render(
-                effectiveField,
-                value: data.values[field.name] ?? field.defaultValue ?? ""
-              )
+              div {
+                AdminFieldRenderer.render(
+                  effectiveField,
+                  value: data.values[field.name] ?? field.defaultValue ?? "",
+                  multiValues: data.multiValues[field.name] ?? [],
+                  isCreate: false,
+                  nameOverride: AdminRowEditForm.columnKey(field.name)
+                )
+              }
+              .class("table-editor-field-block")
+              .data("column-seg", seg)
+              .data("initial-null", "false")
             }
           } else {
-            // Raw mode—loop through columns
+            // Raw mode — every column encodes under `__gnorium_col[<seg>]` and
+            // every NULL checkbox under `__gnorium_null[<seg>]`.
             for column in editableColumns {
+              let seg = AdminPathEncoding.segment(column)
               let isPrimaryKey = primaryKeyColumns.contains(column)
               let isNull = nullColumns.contains(column)
-              let value = isNull ? "" : (data.values[column] ?? (column == "_id" ? rowID : ""))
+              let value = isNull ? "" : (data.values[column] ?? "")
               let showsNullToggle = nullableColumns.contains(column) && !isPrimaryKey
-              if showsNullToggle {
-                div {
-                  Self.renderRawFieldGroup(
-                    labelText: column,
-                    name: column,
-                    value: value,
-                    readOnly: isPrimaryKey
-                  )
+              div {
+                Self.renderRawFieldGroup(
+                  labelText: column,
+                  fieldID: "field-col-\(seg)",
+                  name: AdminRowEditForm.columnKey(column),
+                  value: value,
+                  readOnly: isPrimaryKey
+                )
+                if showsNullToggle {
                   CheckboxView(
-                    id: "field-\(column)-null",
-                    name: "_null_\(column)",
+                    id: "field-null-\(seg)",
+                    name: AdminRowEditForm.nullKey(column),
                     value: "1",
                     checked: isNull,
                     class: "table-editor-null-toggle"
@@ -160,15 +173,10 @@
                     }
                   }
                 }
-                .class("table-editor-field-block")
-              } else {
-                Self.renderRawFieldGroup(
-                  labelText: column,
-                  name: column,
-                  value: value,
-                  readOnly: isPrimaryKey
-                )
               }
+              .class("table-editor-field-block")
+              .data("column-seg", seg)
+              .data("initial-null", isNull ? "true" : "false")
             }
           }
 
@@ -273,35 +281,158 @@
     @HTMLBuilder
     internal static func renderRawFieldGroup(
       labelText: String,
+      fieldID: String? = nil,
       name: String,
       value: String,
-      readOnly: Bool = false
+      readOnly: Bool = false,
+      required: Bool = false
     ) -> [DOM.Node] {
-      let isLongText = value.count > 100 || name == "content" || name == "description"
+      let resolvedID = fieldID ?? "field-\(name)"
+      let isLongText = value.count > 100 || labelText == "content" || labelText == "description"
       let isJSON = value.hasPrefix("[") || value.hasPrefix("{")
-      FieldView(id: "field-\(name)") {
+      FieldView(id: resolvedID, optional: !required) {
         labelText
       } input: {
-        if usesTextArea(column: name, value: value) {
+        if usesTextArea(column: labelText, value: value) {
           TextAreaView(
-            id: "field-\(name)",
+            id: resolvedID,
             name: name,
             placeholder: labelText,
             value: value,
             readonly: readOnly,
+            required: required,
             rows: isJSON ? 8 : (isLongText ? 12 : 4),
             autosize: true
           )
         } else {
           TextInputView(
-            id: "field-\(name)",
+            id: resolvedID,
             name: name,
             placeholder: labelText,
             value: value,
-            readonly: readOnly
+            readonly: readOnly,
+            required: required
           )
         }
       }
+    }
+  }
+#endif
+
+#if CLIENT
+  import DOMBuilder
+  import EmbeddedSwiftUtilities
+  import HTMLBuilder
+  import WebAPIs
+  import WebTypes
+
+  /// Client hydration for ``TableRowEditorView``: tracks dirty column segments
+  /// by exact UTF-8 bytes and writes `__gnorium_meta[changed]` so untouched
+  /// multiline `\n` values are never rewritten to `\r\n` on save (`F178`).
+  public class TableRowEditorHydration: @unchecked Sendable {
+    public static nonisolated(unsafe) var instance: TableRowEditorHydration?
+
+    public static func hydrateIfPresent() {
+      guard document.querySelector(".table-row-editor-view") != nil else { return }
+      instance = TableRowEditorHydration()
+    }
+
+    private struct FieldBaseline {
+      let seg: String
+      let block: DOM.Element
+      let snapshot: String
+    }
+
+    public init() {
+      hydrate()
+    }
+
+    private func hydrate() {
+      for root in document.querySelectorAll(".table-row-editor-view") {
+        guard !stringEquals(root.getAttribute(data("table-editor-hydrated")) ?? "", "true"),
+          let form = root.querySelector(".table-editor-form")
+        else { continue }
+        root.setAttribute(data("table-editor-hydrated"), "true")
+
+        guard let changedInput = form.querySelector(".table-editor-changed-fields") as? HTML.HTMLInputElement
+        else { continue }
+
+        let blocks = form.querySelectorAll(".table-editor-field-block")
+        var baselines: [FieldBaseline] = []
+        for block in blocks {
+          let seg = block.getAttribute(data("column-seg")) ?? ""
+          guard !stringIsEmpty(seg) else { continue }
+          baselines.append(FieldBaseline(seg: seg, block: block, snapshot: Self.snapshot(of: block)))
+        }
+
+        let snapshotBaselines = baselines
+        final class ChangedTracker: @unchecked Sendable {
+          var eventDirtySegs: [String] = []
+        }
+        let tracker = ChangedTracker()
+
+        let updateChanged: @Sendable () -> Void = {
+          var dirty: [String] = []
+          for entry in snapshotBaselines {
+            let current = Self.snapshot(of: entry.block)
+            let markedByEvent = tracker.eventDirtySegs.contains(where: { stringEquals($0, entry.seg) })
+            if markedByEvent || !AdminRowEditForm.utf8Equal(current, entry.snapshot) {
+              dirty.append(entry.seg)
+            }
+          }
+          changedInput.value = stringJoin(dirty, separator: ",")
+        }
+
+        _ = form.addEventListener(.input) { _ in updateChanged() }
+        _ = form.addEventListener(.change) { (event: Event) in
+          if let target = event.target,
+            stringEquals(stringLowercased(target.tagName), "select"),
+            target.hasAttribute("multiple"),
+            let block = target.closest(".table-editor-field-block"),
+            let seg = block.getAttribute(data("column-seg")),
+            !stringIsEmpty(seg),
+            !tracker.eventDirtySegs.contains(where: { stringEquals($0, seg) })
+          {
+            tracker.eventDirtySegs.append(seg)
+          }
+          updateChanged()
+        }
+        _ = form.addEventListener("select-change") { _ in updateChanged() }
+        _ = form.addEventListener(.submit) { _ in updateChanged() }
+      }
+    }
+
+    private static func snapshot(of block: DOM.Element) -> String {
+      var parts: [String] = []
+      for el in block.querySelectorAll("input, textarea, select") {
+        let type = stringLowercased(el.getAttribute("type") ?? "")
+        if let input = el as? HTML.HTMLInputElement {
+          if stringEquals(type, "checkbox") || stringEquals(type, "radio") {
+            let flag = input.checked ? "1" : "0"
+            let name = input.getAttribute("name") ?? ""
+            parts.append(stringJoin(["C:", intToString(name.utf8.count), ":", name, "=", flag], separator: ""))
+          } else {
+            let val = input.value
+            let name = input.getAttribute("name") ?? ""
+            parts.append(
+              stringJoin(["I:", intToString(name.utf8.count), ":", name, "=", intToString(val.utf8.count), ":", val], separator: "")
+            )
+          }
+        } else if let textarea = el as? HTML.HTMLTextAreaElement {
+          let val = textarea.value
+          let name = textarea.getAttribute("name") ?? ""
+          parts.append(
+            stringJoin(["T:", intToString(name.utf8.count), ":", name, "=", intToString(val.utf8.count), ":", val], separator: "")
+          )
+        } else if let selectEl = el as? HTML.HTMLSelectElement {
+          let val = selectEl.value
+          let name = selectEl.getAttribute("name") ?? ""
+          parts.append(
+            stringJoin(["S:", intToString(name.utf8.count), ":", name, "=", intToString(val.utf8.count), ":", val], separator: "")
+          )
+        }
+      }
+      return stringJoin(parts, separator: "\u{1E}")
     }
   }
 #endif

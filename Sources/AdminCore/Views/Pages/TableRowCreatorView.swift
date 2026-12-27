@@ -11,31 +11,42 @@
     let tableName: String
     let data: FormData
     let columns: [String]
+    let columnMetadata: [TableColumnMetadata]
     let admin: AnyModelAdmin?
     let config: TableBrowserConfig
 
     /// - Parameters:
     ///   - tableName: Target table name.
     ///   - data: Initial form values (usually empty for create).
-    ///   - columns: Column names when not using a ``ModelAdmin``.
+    ///   - columns: Column names when `columnMetadata` and `admin` are omitted.
+    ///   - columnMetadata: Schema-derived column metadata; excludes strictly `isGenerated || isReadOnly`.
     ///   - admin: Optional model admin for field configs.
     ///   - config: Browser URLs and primary key.
     public init(
       tableName: String,
       data: FormData,
       columns: [String] = [],
+      columnMetadata: [TableColumnMetadata] = [],
       admin: AnyModelAdmin? = nil,
       config: TableBrowserConfig = TableBrowserConfig()
     ) {
       self.tableName = tableName
       self.data = data
       self.columns = columns
+      self.columnMetadata = columnMetadata
       self.admin = admin
       self.config = config
     }
 
     public func build() -> DOM.Node {
-      section {
+      let hasExplicitMetadata = !columnMetadata.isEmpty
+      let resolvedColumns: [TableColumnMetadata] =
+        hasExplicitMetadata
+        ? columnMetadata
+        : columns.map { TableColumnMetadata(name: $0) }
+      let editableColumns = resolvedColumns.filter { !$0.isGenerated && !$0.isReadOnly }
+
+      return section {
         // Header
         header {
           h1 { "New Row" }
@@ -53,21 +64,22 @@
             for field in admin.editFields {
               AdminFieldRenderer.render(
                 field,
-                value: data.values[field.name] ?? field.defaultValue ?? ""
+                value: data.values[field.name] ?? field.defaultValue ?? "",
+                multiValues: data.multiValues[field.name] ?? [],
+                isCreate: true
               )
             }
           } else {
-            // Raw mode—loop through columns
-            let systemFields = Set([
-              "id", "submission_schema_version", "content_hash", "created_at", "updated_at",
-            ])
-            let editableColumns = columns.filter { !systemFields.contains($0) }
-
-            for column in editableColumns {
+            // Raw mode — strictly governed by schema-derived metadata (`F179`),
+            // never hiding ordinary columns named `"id"`.
+            for col in editableColumns {
+              let isRequired = hasExplicitMetadata && !col.isNullable && !col.hasDefault
               TableRowEditorView.renderRawFieldGroup(
-                labelText: column,
-                name: column,
-                value: data.values[column] ?? ""
+                labelText: col.name,
+                name: col.name,
+                value: data.values[col.name] ?? "",
+                readOnly: false,
+                required: isRequired
               )
             }
           }
