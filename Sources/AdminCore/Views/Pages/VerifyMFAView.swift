@@ -119,11 +119,30 @@
 
     public static func hydrateIfPresent() {
       guard document.querySelector(".verify-mfa-view") != nil else { return }
-      instance = VerifyMFAHydration()
+      if let instance {
+        instance.hydrate()
+      } else {
+        instance = VerifyMFAHydration()
+      }
     }
 
     public init() {
-      document.getElementById("verify-mfa-code")?.focus()
+      hydrate()
+    }
+
+    private func hydrate() {
+      var focused = false
+      for root in document.querySelectorAll(".verify-mfa-view") {
+        guard !stringEquals(root.getAttribute(data("verify-mfa-hydrated")) ?? "", "true") else {
+          continue
+        }
+        root.setAttribute(data("verify-mfa-hydrated"), "true")
+        if !focused {
+          let codeInput = root.querySelector("#verify-mfa-code") ?? document.getElementById("verify-mfa-code")
+          codeInput?.focus()
+          focused = true
+        }
+      }
     }
   }
 #endif

@@ -3,11 +3,10 @@
   import CSSOMBuilder
   import DesignTokens
   import DOMBuilder
+  import Foundation
   import HTMLBuilder
   import WebComponents
   import WebTypes
-
-  private var baseRoute: String { Configuration.shared.baseRoute }
 
   /// Shared layout fragment for the admin panel.
   /// Provides the Sidebar + Navbar + Content structure.
@@ -41,7 +40,9 @@
       self.sidebar = sidebar
       self.showNavbar = showNavbar
       self.showSidebar = showSidebar
-      self.signOutUrl = signOutUrl ?? "\(Configuration.shared.baseRoute)/sign-out"
+      let resolvedSignOut = (signOutUrl ?? Configuration.shared.route("sign-out"))
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      self.signOutUrl = resolvedSignOut.isEmpty ? nil : resolvedSignOut
       self.content = content()
     }
 

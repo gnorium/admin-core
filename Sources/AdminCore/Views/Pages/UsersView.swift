@@ -272,8 +272,31 @@ internal enum UsersBulkActionPrompt {
         }
         .class("users-stats")
 
+        if canRunBulkActions {
+          div {
+            AlertView(color: .red, allowUserDismiss: false, class: "users-error-alert") {
+              span {}
+                .class("users-error-text")
+            }
+          }
+          .class("users-error")
+          .addingBooleanAttribute("hidden", true)
+        }
+
         // Users table with row selection
         tableNode
+
+        if canRunBulkActions {
+          DialogView(
+            title: "Confirm user action?",
+            primaryAction: .init(label: "Confirm", color: .red),
+            defaultAction: .cancel,
+            class: "users-action-dialog"
+          ) {
+            p { "This change takes effect immediately." }
+              .class("users-action-note")
+          }
+        }
       }
       .class("users-view")
       .data("base-url", config.baseURL)
@@ -349,19 +372,27 @@ internal enum UsersBulkActionPrompt {
           fontWeight(fontWeightNormal)
         }
         descendant(".users-table .table-row-link") { cursor(.pointer) }
+        descendant(".users-error[hidden]") { display(.none) }
+        descendant(".users-action-note") {
+          margin(0)
+          fontFamily(typographyFontSans)
+          fontSize(fontSizeMedium16)
+          lineHeight(lineHeightSmall22)
+          color(colorBase)
+        }
       }
     }
 
     private func buildColumns() -> [TableView.Column] {
       var columns = [
-        TableView.Column(id: "user", label: "User"),
-        TableView.Column(id: "role", label: "Role"),
-        TableView.Column(id: "status", label: "Status"),
+        TableView.Column(id: "user", label: "User", sortable: false),
+        TableView.Column(id: "role", label: "Role", sortable: false),
+        TableView.Column(id: "status", label: "Status", sortable: false),
       ]
       if config.showMFAColumn {
-        columns.append(TableView.Column(id: "mfa", label: "MFA"))
+        columns.append(TableView.Column(id: "mfa", label: "MFA", sortable: false))
       }
-      columns.append(TableView.Column(id: "joined", label: "Joined"))
+      columns.append(TableView.Column(id: "joined", label: "Joined", sortable: false))
       return columns
     }
 
@@ -398,37 +429,30 @@ internal enum UsersBulkActionPrompt {
   import WebComponents
   import WebTypes
 
-  /// Client hydration for ``UsersView`` bulk actions from table selection.
-  public class UsersHydration: @unchecked Sendable {
-    public static nonisolated(unsafe) var instance: UsersHydration?
-
-    public static func hydrateIfPresent() {
-      guard document.querySelector(".users-view") != nil else { return }
-      instance = UsersHydration()
+  private final class UsersInstance: @unchecked Sendable {
+    private struct SelectedUser {
+      let id: String
+      let label: String
     }
 
-    private var tableEl: DOM.Element?
+    let root: DOM.Element
+    private let tableEl: DOM.Element
     private var actionButtons: [DOM.Element] = []
+    private var dialog: DOM.Element?
+    private var errorContainer: DOM.Element?
+    private var errorText: DOM.Element?
     private var baseURL: String = ""
     private var inFlight: Bool = false
+    private var pendingAction: String = ""
+    private var pendingLabel: String = ""
 
-    public init() {
-      hydrate()
-    }
-
-    public func hydrate() {
-      guard let root = document.querySelector(".users-view"),
-        !stringEquals(root.getAttribute(data("users-hydrated")) ?? "", "true"),
-        let usersTable = root.querySelector(".users-table")
-      else { return }
-      root.setAttribute(data("users-hydrated"), "true")
-      tableEl = usersTable
-      _ = window.addEventListener("pageshow") { [self] _ in
-        self.inFlight = false
-        self.updateButtonStates()
-      }
-
-      baseURL = root.getAttribute(data("base-url")) ?? ""
+    init(root: DOM.Element, tableEl: DOM.Element) {
+      self.root = root
+      self.tableEl = tableEl
+      self.baseURL = root.getAttribute(data("base-url")) ?? ""
+      self.dialog = root.querySelector(".users-action-dialog")
+      self.errorContainer = root.querySelector(".users-error")
+      self.errorText = root.querySelector(".users-error-text")
 
       // Find all bulk action buttons and bind click handlers
       let buttons = root.querySelectorAll(".users-actions button")
@@ -438,18 +462,29 @@ internal enum UsersBulkActionPrompt {
         let label = button.getAttribute(data("label")) ?? action
         guard !stringIsEmpty(action) else { continue }
         _ = button.addEventListener(.click) { [self] (_: Event) in
-          self.handleBulkAction(action: action, label: label)
+          self.openBulkActionDialog(action: action, label: label, opener: button)
+        }
+      }
+
+      if let dialog {
+        _ = dialog.addEventListener("dialog-default") { [self] _ in
+          self.pendingAction = ""
+          self.pendingLabel = ""
+          DialogView.close(dialog)
+        }
+        _ = dialog.addEventListener("dialog-primary") { [self] _ in
+          self.confirmBulkAction(dialog: dialog)
         }
       }
 
       // Listen for selection changes from TableView
-      _ = usersTable.addEventListener("table-selection-change") { [self] (_: Event) in
+      _ = tableEl.addEventListener("table-selection-change") { [self] (_: Event) in
         self.updateButtonStates()
       }
 
       // Whole-row pointer convenience when TableHydration hasn't already bound `tr[data-url]`.
       // Actionable rows carry an encoded `data-url` and a native first-cell link; keyless rows do not.
-      let rows = usersTable.querySelectorAll("tr.table-row[data-url]:not([data-url=''])")
+      let rows = tableEl.querySelectorAll("tr.table-row[data-url]:not([data-url=''])")
       for row in rows {
         guard !stringEquals(row.getAttribute(data("table-row-bound")) ?? "", "true"),
           !stringEquals(row.getAttribute(data("row-actionable")) ?? "", "false")
@@ -479,13 +514,29 @@ internal enum UsersBulkActionPrompt {
       updateButtonStates()
     }
 
-    private struct SelectedUser {
-      let id: String
-      let label: String
+    func handlePageshow() {
+      inFlight = false
+      pendingAction = ""
+      pendingLabel = ""
+      clearError()
+      updateButtonStates()
+    }
+
+    private func showError(_ message: String) {
+      if let errorText {
+        errorText.textContent = message
+      }
+      errorContainer?.removeAttribute("hidden")
+    }
+
+    private func clearError() {
+      if let errorText {
+        errorText.textContent = ""
+      }
+      _ = errorContainer?.setAttribute("hidden", "hidden")
     }
 
     private func selectedUsers() -> [SelectedUser] {
-      guard let tableEl else { return [] }
       let checkboxes = tableEl.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { checkbox in
         guard let input = checkbox as? HTML.HTMLInputElement, input.checked else {
@@ -504,20 +555,50 @@ internal enum UsersBulkActionPrompt {
       }
     }
 
-    private func handleBulkAction(action: String, label: String) {
-      guard !inFlight, !stringIsEmpty(baseURL) else { return }
+    private func openBulkActionDialog(action: String, label: String, opener: DOM.Element) {
+      guard !inFlight, !stringIsEmpty(baseURL), let dialog else { return }
       let selected = selectedUsers()
       guard !selected.isEmpty else { return }
-      let ids = selected.map { $0.id }
+      clearError()
+      pendingAction = action
+      pendingLabel = label
       let prompt = UsersBulkActionPrompt.confirmation(
         actionLabel: label,
         selectedCount: selected.count,
         singleRowLabel: selected.first?.label
       )
-      guard window.confirm(prompt) else { return }
+      if let titleEl = dialog.querySelector(".dialog-header-title") {
+        titleEl.textContent = prompt
+      }
+      _ = dialog.setAttribute("aria-label", prompt)
+      if let primaryLabel = dialog.querySelector(".dialog-primary-button .button-label")
+        ?? dialog.querySelector(".dialog-primary-button button")
+      {
+        primaryLabel.textContent = label
+      }
+      DialogView.showModal(dialog, opener: opener)
+    }
+
+    private func confirmBulkAction(dialog: DOM.Element) {
+      guard !inFlight, !stringIsEmpty(baseURL), !stringIsEmpty(pendingAction) else {
+        DialogView.close(dialog)
+        return
+      }
+      let selected = selectedUsers()
+      guard !selected.isEmpty else {
+        pendingAction = ""
+        pendingLabel = ""
+        DialogView.close(dialog)
+        return
+      }
+      let action = pendingAction
+      let label = pendingLabel
+      pendingAction = ""
+      pendingLabel = ""
       inFlight = true
       updateButtonStates()
-      runBulkAction(ids: ids, index: 0, action: action, label: label)
+      DialogView.close(dialog)
+      runBulkAction(ids: selected.map { $0.id }, index: 0, action: action, label: label)
     }
 
     private func runBulkAction(ids: [String], index: Int, action: String, label: String) {
@@ -548,32 +629,23 @@ internal enum UsersBulkActionPrompt {
         ]
       )
       window.fetch(url, options) { [self] response in
-        if AdminFetchResponseCheck.isModerationSuccess(status: response.status, body: response.text) {
+        if AdminFetchResponseCheck.isModerationSuccess(
+          status: response.status,
+          body: response.text,
+          contentType: response.contentType,
+          redirected: response.redirected
+        ) {
           self.runBulkAction(ids: ids, index: index + 1, action: action, label: label)
         } else {
-          if response.status == 401 || response.status == 403 {
-            window.alert(
-              stringJoin(
-                [label, " requires active administrator authentication (HTTP ", intToString(response.status), ")."],
-                separator: ""
-              )
+          self.inFlight = false
+          self.updateButtonStates()
+          self.showError(
+            AdminFetchErrorMessage.userModeration(
+              label: label,
+              status: response.status,
+              completedCount: index
             )
-          } else if response.status >= 200 && response.status < 300 {
-            window.alert(
-              stringJoin([label, " failed: unexpected server response (re-authenticate and try again)."], separator: "")
-            )
-          } else {
-            window.alert(
-              stringJoin([label, " failed (HTTP ", intToString(response.status), ")."], separator: "")
-            )
-          }
-          if index > 0 {
-            // Earlier users in this batch already changed on the server; keep controls disabled until reload completes.
-            window.location.reload()
-          } else {
-            self.inFlight = false
-            self.updateButtonStates()
-          }
+          )
         }
       }
     }
@@ -597,6 +669,53 @@ internal enum UsersBulkActionPrompt {
       } else {
         button.removeAttribute("disabled")
         button.removeAttribute("aria-disabled")
+      }
+    }
+  }
+
+  /// Client hydration for ``UsersView`` bulk actions from table selection.
+  public class UsersHydration: @unchecked Sendable {
+    public static nonisolated(unsafe) var instance: UsersHydration?
+    private static nonisolated(unsafe) var activeInstances: [UsersInstance] = []
+    private static nonisolated(unsafe) var pageshowBound = false
+
+    public static func hydrateIfPresent() {
+      guard document.querySelector(".users-view") != nil else { return }
+      if let instance {
+        instance.hydrate()
+      } else {
+        instance = UsersHydration()
+      }
+    }
+
+    public init() {
+      hydrate()
+    }
+
+    public func hydrate() {
+      Self.pruneDisconnected()
+      Self.bindPageshowIfNeeded()
+      for root in document.querySelectorAll(".users-view") {
+        guard !stringEquals(root.getAttribute(data("users-hydrated")) ?? "", "true"),
+          let usersTable = root.querySelector(".users-table")
+        else { continue }
+        root.setAttribute(data("users-hydrated"), "true")
+        Self.activeInstances.append(UsersInstance(root: root, tableEl: usersTable))
+      }
+    }
+
+    private static func pruneDisconnected() {
+      activeInstances = activeInstances.filter { $0.root.isConnected }
+    }
+
+    private static func bindPageshowIfNeeded() {
+      guard !pageshowBound else { return }
+      pageshowBound = true
+      _ = window.addEventListener("pageshow") { _ in
+        Self.pruneDisconnected()
+        for inst in Self.activeInstances {
+          inst.handlePageshow()
+        }
       }
     }
   }

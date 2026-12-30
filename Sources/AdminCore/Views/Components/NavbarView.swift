@@ -2,11 +2,10 @@
   import CSSBuilder
   import DesignTokens
   import DOMBuilder
+  import Foundation
   import HTMLBuilder
   import WebComponents
   import WebTypes
-
-  private var baseRoute: String { Configuration.shared.baseRoute }
 
   /// Top navigation bar for authenticated admin pages.
   ///
@@ -20,7 +19,7 @@
     /// - Parameters:
     ///   - siteName: Brand / product name in the bar.
     ///   - username: Display name of the signed-in user.
-    ///   - signOutUrl: Sign-out endpoint; defaults to `{baseRoute}/sign-out`.
+    ///   - signOutUrl: Sign-out endpoint; defaults to `Configuration.shared.route("sign-out")`.
     public init(
       siteName: String = "Admin Console",
       username: String,
@@ -28,16 +27,25 @@
     ) {
       self.siteName = siteName
       self.username = username
-      self.signOutUrl = signOutUrl ?? "\(Configuration.shared.baseRoute)/sign-out"
+      let resolvedSignOut = (signOutUrl ?? Configuration.shared.route("sign-out"))
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      self.signOutUrl = resolvedSignOut.isEmpty ? nil : resolvedSignOut
     }
 
     public func build() -> DOM.Node {
-      div {
+      let dashboardRoute = Configuration.shared.dashboardRoute
+
+      return div {
         nav {
           div {
-            a { siteName }
-              .href(baseRoute)
-              .class("navbar-brand")
+            if !dashboardRoute.isEmpty {
+              a { siteName }
+                .href(dashboardRoute)
+                .class("navbar-brand")
+            } else {
+              span { siteName }
+                .class("navbar-brand")
+            }
           }
           .class("navbar-brand-wrapper")
 

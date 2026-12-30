@@ -384,8 +384,9 @@ final class AdminA11yClipboardAndMobileTests: XCTestCase {
     XCTAssertEqual(attribute("aria-labelledby", in: sidebarNav), "admin-sidebar-heading")
 
     let sidebarHeading = try XCTUnwrap(
-      sidebarElements.first { $0.tag == "h6" && attribute("id", in: $0) == "admin-sidebar-heading" }
+      sidebarElements.first { $0.tag == "h2" && attribute("id", in: $0) == "admin-sidebar-heading" }
     )
+    XCTAssertTrue(hasClass("sidebar-title", in: sidebarHeading))
     XCTAssertTrue(text(in: sidebarHeading).contains("Admin Console"))
 
     let navbarRoot = NavbarView(username: "alice").build()

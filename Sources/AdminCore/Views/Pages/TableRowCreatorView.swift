@@ -45,6 +45,7 @@
         ? columnMetadata
         : columns.map { TableColumnMetadata(name: $0) }
       let editableColumns = resolvedColumns.filter { !$0.isGenerated && !$0.isReadOnly }
+      let canSubmit = !config.baseURL.isEmpty && !tableName.isEmpty
 
       return section {
         // Header
@@ -52,57 +53,75 @@
           h1 { "New Row" }
             .class("table-editor-title")
 
-          p { "Creating a new row in \(tableName)" }
+          p { tableName.isEmpty ? "Creating a new row" : "Creating a new row in \(tableName)" }
             .class("table-editor-subtitle")
         }
         .class("table-editor-header")
 
-        // Creation form
-        form {
-          // Fields
-          if let admin = admin {
-            for field in admin.editFields {
-              AdminFieldRenderer.render(
-                field,
-                value: data.values[field.name] ?? field.defaultValue ?? "",
-                multiValues: data.multiValues[field.name] ?? [],
-                isCreate: true
-              )
+        // Creation form (omitted when table route is unavailable)
+        if canSubmit {
+          form {
+            // Fields
+            if let admin = admin {
+              for field in admin.editFields {
+                AdminFieldRenderer.render(
+                  field,
+                  value: data.values[field.name] ?? field.defaultValue ?? "",
+                  multiValues: data.multiValues[field.name] ?? [],
+                  isCreate: true
+                )
+              }
+            } else {
+              // Raw mode — strictly governed by schema-derived metadata,
+              // never hiding ordinary columns named `"id"`.
+              for col in editableColumns {
+                let isRequired = hasExplicitMetadata && !col.isNullable && !col.hasDefault
+                TableRowEditorView.renderRawFieldGroup(
+                  labelText: col.name,
+                  name: col.name,
+                  value: data.values[col.name] ?? "",
+                  readOnly: false,
+                  required: isRequired
+                )
+              }
             }
-          } else {
-            // Raw mode — strictly governed by schema-derived metadata,
-            // never hiding ordinary columns named `"id"`.
-            for col in editableColumns {
-              let isRequired = hasExplicitMetadata && !col.isNullable && !col.hasDefault
-              TableRowEditorView.renderRawFieldGroup(
-                labelText: col.name,
-                name: col.name,
-                value: data.values[col.name] ?? "",
-                readOnly: false,
-                required: isRequired
-              )
-            }
-          }
 
-          // Action buttons
-          ButtonGroupView(
-            buttons: [
-              .init(
-                value: "create", label: "Create",
-                buttonColor: .blue, weight: .solid, size: .large, type: .submit, class: "btn-save"
-              ),
-              .init(
-                value: "cancel", label: "Cancel",
-                icon: IconView(icon: { s in XIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize).build(),
-                url: config.backURL, size: .large, class: "btn-cancel"
-              ),
-            ],
-            class: "form-actions"
-          )
+            // Action buttons
+            ButtonGroupView(
+              buttons: [
+                .init(
+                  value: "create", label: "Create",
+                  buttonColor: .blue, weight: .solid, size: .large, type: .submit, class: "btn-save"
+                ),
+                .init(
+                  value: "cancel", label: "Cancel",
+                  icon: IconView(icon: { s in XIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize).build(),
+                  url: config.backURL.isEmpty ? nil : config.backURL, size: .large, class: "btn-cancel"
+                ),
+              ],
+              class: "form-actions"
+            )
+          }
+          .action("\(config.baseURL)/\(AdminPathEncoding.segment(tableName))")
+          .method(.post)
+          .class("table-editor-form")
+        } else {
+          AlertView(color: .orange, allowUserDismiss: false) {
+            "This table is not configured for row creation."
+          }
+          if !config.backURL.isEmpty {
+            ButtonGroupView(
+              buttons: [
+                .init(
+                  value: "cancel", label: config.backLabel,
+                  icon: IconView(icon: { s in ChevronLeftIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize).build(),
+                  url: config.backURL, size: .large, class: "btn-cancel"
+                )
+              ],
+              class: "form-actions"
+            )
+          }
         }
-        .action("\(config.baseURL)/\(AdminPathEncoding.segment(tableName))")
-        .method(.post)
-        .class("table-editor-form")
       }
       .class("table-row-creator-view")
       .style {

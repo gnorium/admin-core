@@ -265,7 +265,9 @@ final class AdminCoreHardeningTests: XCTestCase {
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
         body: #"{"deletedCount":2,"deletedIDs":["a","a"]}"#,
-        requestedIDs: ["a", "b"]
+        requestedIDs: ["a", "b"],
+        contentType: "application/json",
+        redirected: false
       )
     )
     XCTAssertFalse(
@@ -273,7 +275,8 @@ final class AdminCoreHardeningTests: XCTestCase {
         status: 200,
         body: #"{"deletedCount":1,"deletedIDs":["a"]}"#,
         requestedIDs: ["a"],
-        contentType: "text/html"
+        contentType: "text/html",
+        redirected: false
       )
     )
     XCTAssertFalse(
@@ -281,6 +284,7 @@ final class AdminCoreHardeningTests: XCTestCase {
         status: 200,
         body: #"{"deletedCount":1,"deletedIDs":["a"]}"#,
         requestedIDs: ["a"],
+        contentType: "application/json",
         redirected: true
       )
     )
@@ -370,5 +374,264 @@ final class AdminCoreHardeningTests: XCTestCase {
     XCTAssertTrue(UsersBulkActionState.buttonsDisabled(inFlight: false, hasSelection: false, hasValidBaseURL: true))
     XCTAssertTrue(UsersBulkActionState.buttonsDisabled(inFlight: false, hasSelection: true, hasValidBaseURL: false))
     XCTAssertFalse(UsersBulkActionState.buttonsDisabled(inFlight: false, hasSelection: true, hasValidBaseURL: true))
+  }
+
+  // MARK: - Admin checkbox paired hidden input & multi-select snapshot encoding
+
+  func testAdminCheckboxRendersPairedHiddenFalseInputAlignedWithCheckedState() throws {
+    let flagField = FieldConfig.checkbox("enabled", label: "Enabled")
+
+    // Checked checkbox -> paired hidden input is disabled so only "true" submits.
+    let checkedEls = AdminFieldRenderer.render(
+      flagField,
+      value: "true",
+      nameOverride: AdminRowEditForm.columnKey("enabled")
+    ).flatMap { elements(in: $0) }
+    let checkedBox = try XCTUnwrap(
+      checkedEls.first { $0.tag == "input" && attribute("type", in: $0) == "checkbox" }
+    )
+    XCTAssertEqual(attribute("name", in: checkedBox), AdminRowEditForm.columnKey("enabled"))
+    XCTAssertNotNil(attribute("checked", in: checkedBox))
+    let checkedHidden = try XCTUnwrap(
+      checkedEls.first {
+        $0.tag == "input"
+          && attribute("type", in: $0) == "hidden"
+          && hasClass("admin-checkbox-unchecked-value", in: $0)
+      }
+    )
+    XCTAssertEqual(attribute("name", in: checkedHidden), AdminRowEditForm.columnKey("enabled"))
+    XCTAssertEqual(attribute("value", in: checkedHidden), "false")
+    XCTAssertEqual(attribute("data-checkbox-for", in: checkedHidden), "field-enabled")
+    XCTAssertNotNil(attribute("disabled", in: checkedHidden))
+
+    // Unchecked checkbox -> paired hidden input is enabled so "false" submits.
+    let uncheckedEls = AdminFieldRenderer.render(
+      flagField,
+      value: "false",
+      nameOverride: AdminRowEditForm.columnKey("enabled")
+    ).flatMap { elements(in: $0) }
+    let uncheckedHidden = try XCTUnwrap(
+      uncheckedEls.first {
+        $0.tag == "input"
+          && attribute("type", in: $0) == "hidden"
+          && hasClass("admin-checkbox-unchecked-value", in: $0)
+      }
+    )
+    XCTAssertEqual(attribute("value", in: uncheckedHidden), "false")
+    XCTAssertNil(attribute("disabled", in: uncheckedHidden))
+
+    // Read-only checkbox omits paired hidden input.
+    let readOnlyFlag = FieldConfig(name: "locked", label: "Locked", fieldType: .checkbox, readOnly: true)
+    let readOnlyEls = AdminFieldRenderer.render(readOnlyFlag, value: "false").flatMap { elements(in: $0) }
+    XCTAssertTrue(readOnlyEls.filter { hasClass("admin-checkbox-unchecked-value", in: $0) }.isEmpty)
+  }
+
+  func testMultiSelectSnapshotEncodingDistinguishesAllSelectedOptionsAndRevertsCleanly() {
+    let base = TableRowEditorSnapshot.encodeMultiSelect(
+      name: "__gnorium_col[roles]",
+      selectedValues: ["editor", "viewer"]
+    )
+    let changedSecond = TableRowEditorSnapshot.encodeMultiSelect(
+      name: "__gnorium_col[roles]",
+      selectedValues: ["editor"]
+    )
+    let reverted = TableRowEditorSnapshot.encodeMultiSelect(
+      name: "__gnorium_col[roles]",
+      selectedValues: ["editor", "viewer"]
+    )
+    let empty = TableRowEditorSnapshot.encodeMultiSelect(
+      name: "__gnorium_col[roles]",
+      selectedValues: []
+    )
+    let commaSplitA = TableRowEditorSnapshot.encodeMultiSelect(
+      name: "__gnorium_col[roles]",
+      selectedValues: ["a,b", "c"]
+    )
+    let commaSplitB = TableRowEditorSnapshot.encodeMultiSelect(
+      name: "__gnorium_col[roles]",
+      selectedValues: ["a", "b,c"]
+    )
+
+    XCTAssertNotEqual(base, changedSecond)
+    XCTAssertEqual(base, reverted)
+    XCTAssertNotEqual(base, empty)
+    XCTAssertNotEqual(commaSplitA, commaSplitB)
+  }
+
+  // MARK: - Server-paginated TableBrowserView & UsersView disable client sorting
+
+  func testTableBrowserAndUsersDisableClientSideSortingAndAlignOrdinalNumber() throws {
+    let browserRoot = TableBrowserView(
+      tableName: "articles",
+      columns: ["id", "title"],
+      rows: [TableRowData(cells: ["id": "1", "title": "First"])],
+      totalCount: 50,
+      currentPage: 1,
+      totalPages: 2
+    ).build()
+    let browserEls = elements(in: browserRoot)
+    let browserHeaders = browserEls.filter { $0.tag == "th" && hasClass("table-column-header", in: $0) }
+    XCTAssertEqual(browserHeaders.count, 3)
+    XCTAssertEqual(attribute("data-align", in: browserHeaders[0]), "number")
+    for header in browserHeaders {
+      XCTAssertNil(attribute("aria-sort", in: header))
+      XCTAssertTrue(elements(in: header).filter { $0.tag == "button" }.isEmpty)
+    }
+
+    let usersRoot = UsersView(
+      users: [UserRow(id: "u1", username: "alice", joinedDate: "Oct 11, 2026")],
+      currentPage: 1,
+      totalPages: 2
+    ).build()
+    let usersEls = elements(in: usersRoot)
+    let userHeaders = usersEls.filter { $0.tag == "th" && hasClass("table-column-header", in: $0) }
+    XCTAssertEqual(userHeaders.count, 5)
+    for header in userHeaders {
+      XCTAssertNil(attribute("aria-sort", in: header))
+      XCTAssertTrue(elements(in: header).filter { $0.tag == "button" }.isEmpty)
+    }
+  }
+
+  // MARK: - Masked PK details, accessible dialogs/alerts, Navbar routes & form guards
+
+  func testTableRowDetailsMasksPrimaryKeyAndRendersAccessibleDeleteDialogWhenEditable() throws {
+    let maskedRoot = TableRowDetailsView(
+      tableName: "rate_limits",
+      columns: ["bucket", "hits"],
+      rowData: ["bucket": "[redacted]", "hits": "3"],
+      rowID: "secret-bucket",
+      config: TableBrowserConfig(editable: true, primaryKey: "bucket", primaryKeyMasked: true)
+    ).build()
+    let maskedEls = elements(in: maskedRoot)
+    let maskedSubtitle = try XCTUnwrap(maskedEls.first { hasClass("row-detail-subtitle", in: $0) })
+    XCTAssertEqual(text(in: maskedSubtitle), "Row —")
+    XCTAssertTrue(maskedEls.filter { hasClass("row-detail-actions", in: $0) }.isEmpty)
+    XCTAssertTrue(maskedEls.filter { $0.tag == "dialog" }.isEmpty)
+    XCTAssertTrue(maskedEls.filter { hasClass("row-detail-error", in: $0) }.isEmpty)
+
+    let editableRoot = TableRowDetailsView(
+      tableName: "items",
+      columns: ["id", "name"],
+      rowData: ["id": "r-42", "name": "Alpha"],
+      rowID: "r-42",
+      config: TableBrowserConfig(editable: true)
+    ).build()
+    let editableEls = elements(in: editableRoot)
+    let editableSubtitle = try XCTUnwrap(editableEls.first { hasClass("row-detail-subtitle", in: $0) })
+    XCTAssertEqual(text(in: editableSubtitle), "Row r-42")
+    let dialog = try XCTUnwrap(
+      editableEls.first { $0.tag == "dialog" && hasClass("row-detail-delete-dialog", in: $0) }
+    )
+    XCTAssertTrue(text(in: dialog).contains("Delete row r-42?"))
+    let errorWrapper = try XCTUnwrap(editableEls.first { hasClass("row-detail-error", in: $0) })
+    XCTAssertNotNil(attribute("hidden", in: errorWrapper))
+    let errorAlert = try XCTUnwrap(elements(in: errorWrapper).first { attribute("role", in: $0) == "alert" })
+    XCTAssertEqual(attribute("aria-live", in: errorAlert), "assertive")
+  }
+
+  func testIndexViewAndUsersViewRenderAccessibleConfirmDialogsAndHiddenAlertBanners() throws {
+    let indexRoot = IndexView(
+      admin: AnyModelAdmin(SameNameAdminA()),
+      rows: [ListRow(id: "item-1", values: ["id": "item-1"])]
+    ).build()
+    let indexEls = elements(in: indexRoot)
+    XCTAssertNotNil(indexEls.first { $0.tag == "dialog" && hasClass("index-delete-dialog", in: $0) })
+    let indexError = try XCTUnwrap(indexEls.first { hasClass("index-error", in: $0) })
+    XCTAssertNotNil(attribute("hidden", in: indexError))
+    XCTAssertNotNil(elements(in: indexError).first { attribute("role", in: $0) == "alert" })
+    XCTAssertEqual(IndexDeletePrompt.title(selectedCount: 1), "Delete 1 item?")
+    XCTAssertEqual(IndexDeletePrompt.title(selectedCount: 3), "Delete 3 items?")
+
+    let usersRoot = UsersView(
+      users: [UserRow(id: "u-1", username: "alice")]
+    ).build()
+    let usersEls = elements(in: usersRoot)
+    XCTAssertNotNil(usersEls.first { $0.tag == "dialog" && hasClass("users-action-dialog", in: $0) })
+    let usersError = try XCTUnwrap(usersEls.first { hasClass("users-error", in: $0) })
+    XCTAssertNotNil(attribute("hidden", in: usersError))
+    XCTAssertNotNil(elements(in: usersError).first { attribute("role", in: $0) == "alert" })
+  }
+
+  func testNavbarAndLayoutUseNormalizedConfigurationRoutesAndOmitEmptySignOut() throws {
+    Configuration.shared = Configuration(baseRoute: "/ops/")
+    let opsNavEls = elements(in: NavbarView(username: "alice").build())
+    let opsBrand = try XCTUnwrap(opsNavEls.first { hasClass("navbar-brand", in: $0) })
+    XCTAssertEqual(opsBrand.tag, "a")
+    XCTAssertEqual(attribute("href", in: opsBrand), "/ops")
+    let opsSignOutForm = try XCTUnwrap(opsNavEls.first { $0.tag == "form" })
+    XCTAssertEqual(attribute("action", in: opsSignOutForm), "/ops/sign-out")
+
+    let opsLayoutEls = elements(
+      in: AdminCoreLayoutView(username: "alice", showNavbar: true) { [] }.build()
+    )
+    let opsLayoutForm = try XCTUnwrap(opsLayoutEls.first { $0.tag == "form" })
+    XCTAssertEqual(attribute("action", in: opsLayoutForm), "/ops/sign-out")
+
+    Configuration.shared = Configuration(baseRoute: "   ")
+    let emptyNavEls = elements(in: NavbarView(username: "alice").build())
+    let emptyBrand = try XCTUnwrap(emptyNavEls.first { hasClass("navbar-brand", in: $0) })
+    XCTAssertEqual(emptyBrand.tag, "span")
+    XCTAssertNil(attribute("href", in: emptyBrand))
+    XCTAssertTrue(emptyNavEls.filter { $0.tag == "form" }.isEmpty)
+
+    let emptyLayoutEls = elements(
+      in: AdminCoreLayoutView(username: "alice", showNavbar: true) { [] }.build()
+    )
+    XCTAssertTrue(emptyLayoutEls.filter { $0.tag == "form" }.isEmpty)
+  }
+
+  func testTableRowEditorAndCreatorOmitFormsWhenRouteOrIdentityIsMissing() {
+    let editorNoBase = elements(
+      in: TableRowEditorView(
+        tableName: "items",
+        columns: ["id", "name"],
+        rowData: ["id": "1", "name": "A"],
+        rowID: "1",
+        config: TableBrowserConfig(baseURL: "")
+      ).build()
+    )
+    XCTAssertTrue(editorNoBase.filter { $0.tag == "form" }.isEmpty)
+    XCTAssertTrue(editorNoBase.filter { $0.tag == "button" && attribute("type", in: $0) == "submit" }.isEmpty)
+
+    let editorNoRowID = elements(
+      in: TableRowEditorView(
+        tableName: "items",
+        columns: ["id", "name"],
+        rowData: ["name": "A"],
+        rowID: ""
+      ).build()
+    )
+    XCTAssertTrue(editorNoRowID.filter { $0.tag == "form" }.isEmpty)
+
+    let editorMaskedPK = elements(
+      in: TableRowEditorView(
+        tableName: "items",
+        columns: ["id", "name"],
+        rowData: ["id": "[redacted]", "name": "A"],
+        rowID: "1",
+        config: TableBrowserConfig(primaryKeyMasked: true)
+      ).build()
+    )
+    XCTAssertTrue(editorMaskedPK.filter { $0.tag == "form" }.isEmpty)
+
+    let creatorNoBase = elements(
+      in: TableRowCreatorView(
+        tableName: "items",
+        data: FormData(),
+        columns: ["name"],
+        config: TableBrowserConfig(baseURL: "")
+      ).build()
+    )
+    XCTAssertTrue(creatorNoBase.filter { $0.tag == "form" }.isEmpty)
+    XCTAssertTrue(creatorNoBase.filter { $0.tag == "button" && attribute("type", in: $0) == "submit" }.isEmpty)
+
+    let creatorNoTable = elements(
+      in: TableRowCreatorView(
+        tableName: "",
+        data: FormData(),
+        columns: ["name"]
+      ).build()
+    )
+    XCTAssertTrue(creatorNoTable.filter { $0.tag == "form" }.isEmpty)
   }
 }

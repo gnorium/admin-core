@@ -4,9 +4,15 @@ import EmbeddedSwiftUtilities
 /// auth/MFA redirect followed to an HTML sign-in page (HTTP 200) is never
 /// treated as a successful write.
 internal enum AdminFetchResponseCheck {
-  static func isModerationSuccess(status: Int, body: String) -> Bool {
+  static func isModerationSuccess(
+    status: Int,
+    body: String,
+    contentType: String?,
+    redirected: Bool
+  ) -> Bool {
+    guard !redirected else { return false }
     if status == 204 { return true }
-    guard status == 200 else { return false }
+    guard status == 200, isJSONContentType(contentType) else { return false }
     guard case .success(let members) = parseJSONObjectMembers(body) else { return false }
 
     var hasUserID = false
@@ -49,8 +55,8 @@ internal enum AdminFetchResponseCheck {
     status: Int,
     body: String,
     requestedIDs: [String]? = nil,
-    contentType: String? = "application/json",
-    redirected: Bool = false
+    contentType: String?,
+    redirected: Bool
   ) -> Bool {
     guard !redirected, status == 200, isJSONContentType(contentType) else { return false }
     guard case .success(let members) = parseJSONObjectMembers(body) else { return false }
@@ -148,6 +154,58 @@ internal enum AdminFetchResponseCheck {
   }
 }
 
+/// Pure WASM-safe inline error message formatting for Admin Console fetch mutations.
+internal enum AdminFetchErrorMessage {
+  static func rowDelete(status: Int) -> String {
+    if status == 401 || status == 403 {
+      return stringJoin(
+        ["Authentication or MFA verification is required to delete this row (HTTP ", intToString(status), ")."],
+        separator: ""
+      )
+    }
+    if status >= 200 && status < 300 {
+      return "Could not delete row: unexpected server response (re-authenticate and try again)."
+    }
+    return stringJoin(["Could not delete row (HTTP ", intToString(status), ")."], separator: "")
+  }
+
+  static func itemsDelete(status: Int) -> String {
+    if status == 401 || status == 403 {
+      return stringJoin(
+        ["Authentication or MFA verification is required to delete items (HTTP ", intToString(status), ")."],
+        separator: ""
+      )
+    }
+    if status >= 200 && status < 300 {
+      return "Could not delete items: unexpected server response (re-authenticate and try again)."
+    }
+    return stringJoin(["Could not delete items (HTTP ", intToString(status), ")."], separator: "")
+  }
+
+  static func userModeration(label: String, status: Int, completedCount: Int) -> String {
+    let base: String
+    if status == 401 || status == 403 {
+      base = stringJoin(
+        [label, " requires active administrator authentication (HTTP ", intToString(status), ")."],
+        separator: ""
+      )
+    } else if status >= 200 && status < 300 {
+      base = stringJoin(
+        [label, " failed: unexpected server response (re-authenticate and try again)."],
+        separator: ""
+      )
+    } else {
+      base = stringJoin([label, " failed (HTTP ", intToString(status), ")."], separator: "")
+    }
+    guard completedCount > 0 else { return base }
+    let suffix =
+      completedCount == 1
+      ? " 1 earlier user succeeded; reload to refresh statuses."
+      : stringJoin([" ", intToString(completedCount), " earlier users succeeded; reload to refresh statuses."], separator: "")
+    return stringJoin([base, suffix], separator: "")
+  }
+}
+
 #if SERVER
   import CSSBuilder
   import DesignTokens
@@ -193,6 +251,14 @@ internal enum AdminFetchResponseCheck {
     }
 
     public func build() -> DOM.Node {
+      let canMutate =
+        config.editable
+        && !config.primaryKeyMasked
+        && !config.baseURL.isEmpty
+        && !tableName.isEmpty
+        && !rowID.isEmpty
+      let displayRowID = (config.primaryKeyMasked || rowID.isEmpty) ? "—" : rowID
+
       return section {
         // Header
         header {
@@ -200,13 +266,13 @@ internal enum AdminFetchResponseCheck {
             h1 { tableName }
               .class("row-detail-title")
 
-            p { "Row \(rowID)" }
+            p { "Row \(displayRowID)" }
               .class("row-detail-subtitle")
           }
           .class("row-detail-heading")
 
-          // Action buttons (shown only when the table is editable and routed)
-          if config.editable && !config.baseURL.isEmpty && !tableName.isEmpty && !rowID.isEmpty {
+          // Action buttons (shown only when the table is editable, unmasked, and routed)
+          if canMutate {
             let actions = div {
               ButtonView(
                 label: "Edit", icon: IconView(icon: { s in PencilIconView(size: s) }, size: ButtonView.ButtonSize.large.labelIconSize),
@@ -238,6 +304,17 @@ internal enum AdminFetchResponseCheck {
         }
         .class("row-detail-header")
 
+        if canMutate {
+          div {
+            AlertView(color: .red, allowUserDismiss: false, class: "row-detail-error-alert") {
+              span {}
+                .class("row-detail-error-text")
+            }
+          }
+          .class("row-detail-error")
+          .addingBooleanAttribute("hidden", true)
+        }
+
         // Field list
         div {
           for column in columns {
@@ -268,6 +345,18 @@ internal enum AdminFetchResponseCheck {
           }
         }
         .class("row-detail-fields")
+
+        if canMutate {
+          DialogView(
+            title: "Delete row \(rowID)?",
+            primaryAction: .init(label: "Delete", color: .red),
+            defaultAction: .cancel,
+            class: "row-detail-delete-dialog"
+          ) {
+            p { "It can't be restored." }
+              .class("row-detail-delete-note")
+          }
+        }
       }
       .class("table-row-details-view")
       .data("hydrate", "table-row-details")
@@ -364,6 +453,14 @@ internal enum AdminFetchResponseCheck {
           maxHeight(px(400))
           overflow(.auto)
         }
+        descendant(".row-detail-error[hidden]") { display(.none) }
+        descendant(".row-detail-delete-note") {
+          margin(0)
+          fontFamily(typographyFontSans)
+          fontSize(fontSizeMedium16)
+          lineHeight(lineHeightSmall22)
+          color(colorBase)
+        }
       }
     }
   }
@@ -373,10 +470,15 @@ internal enum AdminFetchResponseCheck {
   import DOMBuilder
   import HTMLBuilder
   import WebAPIs
+  import WebComponents
   import WebTypes
 
-  private class TableRowDetailInstance: @unchecked Sendable {
-    private var container: DOM.Element
+  private final class TableRowDetailInstance: @unchecked Sendable {
+    let container: DOM.Element
+    private var deleteBtn: DOM.Element?
+    private var dialog: DOM.Element?
+    private var errorContainer: DOM.Element?
+    private var errorText: DOM.Element?
     private var tableName: String = ""
     private var rowID: String = ""
     private var rowVersion: String = ""
@@ -396,59 +498,92 @@ internal enum AdminFetchResponseCheck {
         rowVersion = container.closest(".admin-console-table-row-details-meta")?.getAttribute(data("row-version")) ?? ""
       }
 
+      deleteBtn = container.querySelector(".btn-delete-row")
+      dialog = container.querySelector(".row-detail-delete-dialog")
+      errorContainer = container.querySelector(".row-detail-error")
+      errorText = container.querySelector(".row-detail-error-text")
+
       bindEvents()
     }
 
+    func handlePageshow() {
+      deleting = false
+      if let deleteBtn {
+        deleteBtn.removeAttribute("disabled")
+        deleteBtn.removeAttribute("aria-disabled")
+      }
+      clearError()
+    }
+
+    private func showError(_ message: String) {
+      if let errorText {
+        errorText.textContent = message
+      }
+      errorContainer?.removeAttribute("hidden")
+    }
+
+    private func clearError() {
+      if let errorText {
+        errorText.textContent = ""
+      }
+      _ = errorContainer?.setAttribute("hidden", "hidden")
+    }
+
     private func bindEvents() {
-      if let deleteBtn = container.querySelector(".btn-delete-row") {
-        _ = window.addEventListener("pageshow") { [self] _ in
-          self.deleting = false
-          deleteBtn.removeAttribute("disabled")
-          deleteBtn.removeAttribute("aria-disabled")
+      guard let deleteBtn, let dialog else { return }
+      let close: @Sendable () -> Void = { DialogView.close(dialog) }
+
+      _ = deleteBtn.addEventListener(.click) { [self] (_: Event) in
+        guard !self.deleting, !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(self.rowID)
+        else { return }
+        self.clearError()
+        DialogView.showModal(dialog, opener: deleteBtn)
+      }
+
+      _ = dialog.addEventListener("dialog-default") { _ in
+        close()
+      }
+
+      _ = dialog.addEventListener("dialog-primary") { [self] _ in
+        guard !self.deleting, !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(self.rowID)
+        else {
+          close()
+          return
         }
-        _ = deleteBtn.addEventListener(.click) { [self] (event: Event) in
-          guard !self.deleting, !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName), !stringIsEmpty(self.rowID) else {
-            return
-          }
-          if window.confirm("Are you sure you want to delete this row?") {
-            self.deleting = true
-            deleteBtn.setAttribute("disabled", "disabled")
-            deleteBtn.setAttribute("aria-disabled", "true")
-            // A POST, never a link: a GET that deletes can be triggered from
-            // another site, which the sign-in cookie (SameSite=Lax) follows.
-            let tableURL = stringJoin(
-              [self.baseURL, "/", AdminPathEncoding.segment(self.tableName)],
-              separator: ""
-            )
-            let options = RequestInit(
-              method: "POST",
-              headers: [
-                ("Accept", "application/json"),
-                ("X-Requested-With", "fetch"),
-                ("Content-Type", "application/json"),
-              ],
-              body: .text(AdminDeletePayload.encodeTargets([(id: self.rowID, rowVersion: self.rowVersion)]))
-            )
-            window.fetch(stringJoin([tableURL, "/delete"], separator: ""), options) { response in
-              if AdminFetchResponseCheck.isDeleteRowsSuccess(
-                status: response.status,
-                body: response.text,
-                requestedIDs: [self.rowID]
-              ) {
-                window.location.href = tableURL
-              } else {
-                self.deleting = false
-                deleteBtn.removeAttribute("disabled")
-                deleteBtn.removeAttribute("aria-disabled")
-                if response.status == 401 || response.status == 403 {
-                  window.alert("Authentication or MFA verification is required to delete this row (HTTP \(intToString(response.status))).")
-                } else if response.status >= 200 && response.status < 300 {
-                  window.alert("Could not delete row: unexpected server response (re-authenticate and try again).")
-                } else {
-                  window.alert("Could not delete row (HTTP \(intToString(response.status))).")
-                }
-              }
-            }
+        self.deleting = true
+        _ = deleteBtn.setAttribute("disabled", "disabled")
+        _ = deleteBtn.setAttribute("aria-disabled", "true")
+        close()
+
+        // A POST, never a link: a GET that deletes can be triggered from
+        // another site, which the sign-in cookie (SameSite=Lax) follows.
+        let tableURL = stringJoin(
+          [self.baseURL, "/", AdminPathEncoding.segment(self.tableName)],
+          separator: ""
+        )
+        let options = RequestInit(
+          method: "POST",
+          headers: [
+            ("Accept", "application/json"),
+            ("X-Requested-With", "fetch"),
+            ("Content-Type", "application/json"),
+          ],
+          body: .text(AdminDeletePayload.encodeTargets([(id: self.rowID, rowVersion: self.rowVersion)]))
+        )
+        window.fetch(stringJoin([tableURL, "/delete"], separator: ""), options) { [self] response in
+          if AdminFetchResponseCheck.isDeleteRowsSuccess(
+            status: response.status,
+            body: response.text,
+            requestedIDs: [self.rowID],
+            contentType: response.contentType,
+            redirected: response.redirected
+          ) {
+            window.location.href = tableURL
+          } else {
+            self.deleting = false
+            deleteBtn.removeAttribute("disabled")
+            deleteBtn.removeAttribute("aria-disabled")
+            self.showError(AdminFetchErrorMessage.rowDelete(status: response.status))
           }
         }
       }
@@ -458,7 +593,8 @@ internal enum AdminFetchResponseCheck {
   /// Client hydration for ``TableRowDetailsView`` (e.g. copy / delete affordances).
   public class TableRowDetailHydration: @unchecked Sendable {
     public static nonisolated(unsafe) var instance: TableRowDetailHydration?
-    private var instances: [TableRowDetailInstance] = []
+    private static nonisolated(unsafe) var activeInstances: [TableRowDetailInstance] = []
+    private static nonisolated(unsafe) var pageshowBound = false
 
     public init() {
       hydrateAll()
@@ -474,12 +610,28 @@ internal enum AdminFetchResponseCheck {
     }
 
     private func hydrateAll() {
+      Self.pruneDisconnected()
+      Self.bindPageshowIfNeeded()
       let containers = document.querySelectorAll(".table-row-details-view")
       for container in containers {
-        guard !container.hasAttribute("data-row-detail-hydrated") else { continue }
+        guard !stringEquals(container.getAttribute(data("row-detail-hydrated")) ?? "", "true") else { continue }
         container.setAttribute(data("row-detail-hydrated"), "true")
-        let instance = TableRowDetailInstance(container: container)
-        instances.append(instance)
+        Self.activeInstances.append(TableRowDetailInstance(container: container))
+      }
+    }
+
+    private static func pruneDisconnected() {
+      activeInstances = activeInstances.filter { $0.container.isConnected }
+    }
+
+    private static func bindPageshowIfNeeded() {
+      guard !pageshowBound else { return }
+      pageshowBound = true
+      _ = window.addEventListener("pageshow") { _ in
+        Self.pruneDisconnected()
+        for inst in Self.activeInstances {
+          inst.handlePageshow()
+        }
       }
     }
   }

@@ -315,10 +315,10 @@ internal enum TableBrowserDeletePrompt {
       let ordinalColumnID = AdminTableOrdinal.syntheticOrdinalColumnID(avoiding: columns)
       let tableColumns: [TableView.Column] =
         [
-          TableView.Column(id: ordinalColumnID, label: "#", width: px(50))
+          TableView.Column(id: ordinalColumnID, label: "#", sortable: false, align: .number, width: px(50))
         ]
         + columns.map { column in
-          TableView.Column(id: column, label: column, width: px(150))
+          TableView.Column(id: column, label: column, sortable: false, width: px(150))
         }
 
       let encodedTable = AdminPathEncoding.segment(tableName)
@@ -627,21 +627,15 @@ internal enum TableBrowserDeletePrompt {
     }
   }
 
-  public class TableBrowserHydration: @unchecked Sendable {
-    public static nonisolated(unsafe) var instance: TableBrowserHydration?
-
-    public static func hydrateIfPresent() {
-      guard document.querySelector(".table-browser-view") != nil else { return }
-      instance = TableBrowserHydration()
-    }
-
+  private final class TableBrowserInstance: @unchecked Sendable {
     private struct SelectedRow {
       let id: String
       let label: String
       let rowVersion: String
     }
 
-    private var rootEl: DOM.Element?
+    let root: DOM.Element
+    private let tableView: DOM.Element
     private var selectionCountEl: DOM.Element?
     private var editButton: DOM.Element?
     private var deleteButton: DOM.Element?
@@ -651,17 +645,9 @@ internal enum TableBrowserDeletePrompt {
     private var primaryKeyMasked: Bool = false
     private var deleting: Bool = false
 
-    public init() {
-      hydrate()
-    }
-
-    private func hydrate() {
-      guard let root = document.querySelector(".table-browser-view"),
-        !stringEquals(root.getAttribute(data("table-browser-hydrated")) ?? "", "true"),
-        let tableView = root.querySelector(".table-browser-data")
-      else { return }
-      root.setAttribute(data("table-browser-hydrated"), "true")
-      rootEl = root
+    init(root: DOM.Element, tableView: DOM.Element) {
+      self.root = root
+      self.tableView = tableView
 
       // Read routing config unconditionally from .table-browser-view so read-only
       // tables (editable: false) never fall back to empty baseURL/tableName.
@@ -679,23 +665,17 @@ internal enum TableBrowserDeletePrompt {
       editButton = root.querySelector(".action-edit")
       deleteButton = root.querySelector(".action-delete")
 
-      _ = window.addEventListener("pageshow") { [self] _ in
-        self.deleting = false
-        self.selectedRows = self.collectSelectedRows(in: tableView)
-        self.updateButtonStates()
-      }
-
       // Listen for selection changes from TableView; read checkbox values directly
       // so primary keys containing commas are preserved intact, and ignore missing/empty IDs.
       _ = tableView.addEventListener("table-selection-change") { [self] (_: Event) in
-        self.selectedRows = self.collectSelectedRows(in: tableView)
+        self.selectedRows = self.collectSelectedRows()
         self.updateButtonStates()
       }
 
       // Edit button
       if let editBtn = editButton {
         _ = editBtn.addEventListener(.click) { [self] (_: Event) in
-          guard !self.primaryKeyMasked else { return }
+          guard !self.deleting, !self.primaryKeyMasked else { return }
           let validRows = self.selectedRows.filter { AdminDeletePayload.isValidID($0.id) }
           guard validRows.count == 1, let rowID = validRows.first?.id,
             !stringIsEmpty(self.baseURL), !stringIsEmpty(self.tableName)
@@ -724,19 +704,21 @@ internal enum TableBrowserDeletePrompt {
       {
         let close: @Sendable () -> Void = { DialogView.close(dialog) }
         _ = deleteBtn.addEventListener(.click) { [self] (_: Event) in
-          guard !self.primaryKeyMasked else { return }
+          guard !self.deleting, !self.primaryKeyMasked else { return }
           let validRows = self.selectedRows.filter { AdminDeletePayload.isValidID($0.id) }
           guard !validRows.isEmpty else { return }
           let count = validRows.count
           (targetsInput as? HTML.HTMLInputElement)?.value = AdminDeletePayload.encodeTargets(
             validRows.map { (id: $0.id, rowVersion: $0.rowVersion) }
           )
+          let title = TableBrowserDeletePrompt.title(
+            selectedCount: count,
+            singleRowLabel: validRows.first?.label
+          )
           if let titleEl = dialog.querySelector(".dialog-header-title") {
-            titleEl.textContent = TableBrowserDeletePrompt.title(
-              selectedCount: count,
-              singleRowLabel: validRows.first?.label
-            )
+            titleEl.textContent = title
           }
+          _ = dialog.setAttribute("aria-label", title)
           DialogView.showModal(dialog, opener: deleteBtn)
         }
         _ = dialog.addEventListener("dialog-primary") { [self] _ in
@@ -750,6 +732,7 @@ internal enum TableBrowserDeletePrompt {
             validRows.map { (id: $0.id, rowVersion: $0.rowVersion) }
           )
           self.deleting = true
+          self.updateButtonStates()
           close()
           (form as? HTML.HTMLFormElement)?.submit()
         }
@@ -789,11 +772,17 @@ internal enum TableBrowserDeletePrompt {
         }
       }
 
-      selectedRows = collectSelectedRows(in: tableView)
+      selectedRows = collectSelectedRows()
       updateButtonStates()
     }
 
-    private func collectSelectedRows(in tableView: DOM.Element) -> [SelectedRow] {
+    func handlePageshow() {
+      deleting = false
+      selectedRows = collectSelectedRows()
+      updateButtonStates()
+    }
+
+    private func collectSelectedRows() -> [SelectedRow] {
       guard !primaryKeyMasked else { return [] }
       let checkboxes = tableView.querySelectorAll("input[name='row-selection']")
       return checkboxes.compactMap { el in
@@ -821,9 +810,9 @@ internal enum TableBrowserDeletePrompt {
       let count = AdminDeletePayload.sanitize(selectedRows.map { $0.id }).count
 
       // Re-query within this table browser instance to keep multi-instance isolation.
-      let countEl = rootEl?.querySelector(".selection-count") ?? selectionCountEl
-      let editBtn = rootEl?.querySelector(".action-edit") ?? editButton
-      let deleteBtn = rootEl?.querySelector(".action-delete") ?? deleteButton
+      let countEl = root.querySelector(".selection-count") ?? selectionCountEl
+      let editBtn = root.querySelector(".action-edit") ?? editButton
+      let deleteBtn = root.querySelector(".action-delete") ?? deleteButton
 
       if let el = countEl {
         el.textContent = stringJoin([intToString(count), " selected"], separator: "")
@@ -834,11 +823,11 @@ internal enum TableBrowserDeletePrompt {
       // `aria-disabled` mark stayed, and the buttons stayed disabled
       // whatever was selected.
       if let btn = editBtn {
-        Self.setDisabled(btn, count != 1)
+        Self.setDisabled(btn, deleting || primaryKeyMasked || count != 1)
       }
 
       if let btn = deleteBtn {
-        Self.setDisabled(btn, count == 0)
+        Self.setDisabled(btn, deleting || primaryKeyMasked || count == 0)
       }
     }
 
@@ -849,6 +838,52 @@ internal enum TableBrowserDeletePrompt {
       } else {
         button.removeAttribute("disabled")
         button.removeAttribute("aria-disabled")
+      }
+    }
+  }
+
+  public class TableBrowserHydration: @unchecked Sendable {
+    public static nonisolated(unsafe) var instance: TableBrowserHydration?
+    private static nonisolated(unsafe) var activeInstances: [TableBrowserInstance] = []
+    private static nonisolated(unsafe) var pageshowBound = false
+
+    public static func hydrateIfPresent() {
+      guard document.querySelector(".table-browser-view") != nil else { return }
+      if let instance {
+        instance.hydrateAll()
+      } else {
+        instance = TableBrowserHydration()
+      }
+    }
+
+    public init() {
+      hydrateAll()
+    }
+
+    private func hydrateAll() {
+      Self.pruneDisconnected()
+      Self.bindPageshowIfNeeded()
+      for root in document.querySelectorAll(".table-browser-view") {
+        guard !stringEquals(root.getAttribute(data("table-browser-hydrated")) ?? "", "true"),
+          let tableView = root.querySelector(".table-browser-data")
+        else { continue }
+        root.setAttribute(data("table-browser-hydrated"), "true")
+        Self.activeInstances.append(TableBrowserInstance(root: root, tableView: tableView))
+      }
+    }
+
+    private static func pruneDisconnected() {
+      activeInstances = activeInstances.filter { $0.root.isConnected }
+    }
+
+    private static func bindPageshowIfNeeded() {
+      guard !pageshowBound else { return }
+      pageshowBound = true
+      _ = window.addEventListener("pageshow") { _ in
+        Self.pruneDisconnected()
+        for inst in Self.activeInstances {
+          inst.handlePageshow()
+        }
       }
     }
   }

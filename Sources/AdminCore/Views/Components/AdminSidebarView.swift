@@ -95,7 +95,7 @@
             ul {
               // Section header
               li {
-                h6 {
+                h2 {
                   IconLabelView(
                     "Admin Console",
                     mark: IconView(icon: { s in SlidersVerticalIconView(size: s) }, size: fontSizeXSmall12).build())

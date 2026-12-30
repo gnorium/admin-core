@@ -309,6 +309,15 @@ public enum AdminSlugGenerator {
             help
           }
         }
+        if !field.readOnly {
+          input()
+            .type(.hidden)
+            .name(effectiveName)
+            .value("false")
+            .disabled(isChecked)
+            .class("admin-checkbox-unchecked-value")
+            .data("checkbox-for", fieldID)
+        }
 
       case .select:
         let items: [MenuItemView.MenuItemData] = (field.options ?? []).map { optionValue, optionLabel in
@@ -742,7 +751,8 @@ public enum AdminSlugGenerator {
       let hasTags = document.querySelector(".admin-tags-field") != nil
       let hasSlug = document.querySelector("input[data-slug-source-id]") != nil
       let hasRequiredSelect = document.querySelector(".select-view[data-required='true']") != nil
-      guard hasTags || hasSlug || hasRequiredSelect else { return }
+      let hasCheckboxFallback = document.querySelector("input[type='hidden'].admin-checkbox-unchecked-value") != nil
+      guard hasTags || hasSlug || hasRequiredSelect || hasCheckboxFallback else { return }
       if let instance {
         instance.hydrateAll()
       } else {
@@ -758,6 +768,56 @@ public enum AdminSlugGenerator {
       hydrateTagFields()
       hydrateSlugFields()
       hydrateRequiredSelects()
+      hydrateCheckboxFallbacks()
+    }
+
+    internal static func syncCheckboxHiddenInputs(in scope: DOM.Element) {
+      for hidden in scope.querySelectorAll("input[type='hidden'].admin-checkbox-unchecked-value") {
+        guard let checkboxID = hidden.getAttribute(data("checkbox-for")),
+          !stringIsEmpty(checkboxID)
+        else { continue }
+        var checkboxEl: DOM.Element?
+        for candidate in scope.querySelectorAll("input[type='checkbox']") {
+          if let candidateID = candidate.getAttribute("id"), stringEquals(candidateID, checkboxID) {
+            checkboxEl = candidate
+            break
+          }
+        }
+        if checkboxEl == nil {
+          checkboxEl = document.getElementById(checkboxID)
+        }
+        guard let checkbox = checkboxEl as? HTML.HTMLInputElement else { continue }
+        hidden.setDisabled(checkbox.checked)
+      }
+    }
+
+    private func hydrateCheckboxFallbacks() {
+      for hidden in document.querySelectorAll("input[type='hidden'].admin-checkbox-unchecked-value") {
+        guard !stringEquals(hidden.getAttribute(data("checkbox-fallback-hydrated")) ?? "", "true"),
+          let checkboxID = hidden.getAttribute(data("checkbox-for")),
+          !stringIsEmpty(checkboxID)
+        else { continue }
+
+        let scope = hidden.closest("form")
+        var checkboxEl: DOM.Element?
+        if let scope {
+          for candidate in scope.querySelectorAll("input[type='checkbox']") {
+            if let candidateID = candidate.getAttribute("id"), stringEquals(candidateID, checkboxID) {
+              checkboxEl = candidate
+              break
+            }
+          }
+        }
+        if checkboxEl == nil {
+          checkboxEl = document.getElementById(checkboxID)
+        }
+        guard let checkbox = checkboxEl as? HTML.HTMLInputElement else { continue }
+        hidden.setAttribute(data("checkbox-fallback-hydrated"), "true")
+        hidden.setDisabled(checkbox.checked)
+        _ = checkbox.addEventListener(.change) { _ in
+          hidden.setDisabled(checkbox.checked)
+        }
+      }
     }
 
     private func hydrateTagFields() {

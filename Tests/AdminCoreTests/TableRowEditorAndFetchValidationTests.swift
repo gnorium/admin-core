@@ -155,30 +155,75 @@ final class TableRowEditorAndFetchValidationTests: XCTestCase {
   // MARK: - Fetch mutation response validation rejects HTML redirects & unexpected 2xx
 
   func testAdminFetchResponseCheckAcceptsOnlyStrictJSONContractOr204() {
+    let jsonCT = "application/json; charset=utf-8"
+
     // Moderation responses — valid
-    XCTAssertTrue(AdminFetchResponseCheck.isModerationSuccess(status: 204, body: ""))
     XCTAssertTrue(
       AdminFetchResponseCheck.isModerationSuccess(
-        status: 200,
-        body: #"{"userID":"00000000-0000-0000-0000-000000000001","status":"suspended","succeeded":true}"#
+        status: 204, body: "", contentType: nil, redirected: false
       )
     )
     XCTAssertTrue(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"00000000-0000-0000-0000-000000000001","username":"alice","succeeded":true,"action":"suspend","status":"suspended","sessionsRevoked":2}"#
+        body: #"{"userID":"00000000-0000-0000-0000-000000000001","status":"suspended","succeeded":true}"#,
+        contentType: "application/json",
+        redirected: false
       )
     )
     XCTAssertTrue(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #" { "userID" : "u" , "status" : "suspended" , "succeeded" : true } "#
+        body: #"{"userID":"00000000-0000-0000-0000-000000000001","username":"alice","succeeded":true,"action":"suspend","status":"suspended","sessionsRevoked":2}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertTrue(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: " \n\t{ \"userID\" : \"u\" , \"status\" : \"suspended\" , \"succeeded\" : \n true }\t "
+        body: #" { "userID" : "u" , "status" : "suspended" , "succeeded" : true } "#,
+        contentType: jsonCT,
+        redirected: false
+      )
+    )
+    XCTAssertTrue(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: " \n\t{ \"userID\" : \"u\" , \"status\" : \"suspended\" , \"succeeded\" : \n true }\t ",
+        contentType: jsonCT,
+        redirected: false
+      )
+    )
+
+    // Moderation responses — redirected (even on 204) and non-JSON/nil Content-Type on 200 rejected
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 204, body: "", contentType: nil, redirected: true
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":true}"#,
+        contentType: jsonCT,
+        redirected: true
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":true}"#,
+        contentType: "text/html; charset=utf-8",
+        redirected: false
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isModerationSuccess(
+        status: 200,
+        body: #"{"userID":"u","status":"suspended","succeeded":true}"#,
+        contentType: nil,
+        redirected: false
       )
     )
 
@@ -186,40 +231,50 @@ final class TableRowEditorAndFetchValidationTests: XCTestCase {
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: "<!DOCTYPE html><html><head><title>Sign in</title></head><body>status userID</body></html>"
+        body: "<!DOCTYPE html><html><head><title>Sign in</title></head><body>status userID</body></html>",
+        contentType: "text/html",
+        redirected: false
       )
     )
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: ""))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "{}"))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "[]"))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "true"))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 303, body: ""))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 401, body: #"{"error":true}"#))
-    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 403, body: #"{"error":true}"#))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "", contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "{}", contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "[]", contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 200, body: "true", contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 303, body: "", contentType: nil, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 401, body: #"{"error":true}"#, contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isModerationSuccess(status: 403, body: #"{"error":true}"#, contentType: jsonCT, redirected: false))
 
     // Moderation responses — compact & whitespace-varied succeeded: false
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"00000000-0000-0000-0000-000000000001","status":"failed","succeeded":false}"#
+        body: #"{"userID":"00000000-0000-0000-0000-000000000001","status":"failed","succeeded":false}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"failed","succeeded": false}"#
+        body: #"{"userID":"u","status":"failed","succeeded": false}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"failed","succeeded" : false}"#
+        body: #"{"userID":"u","status":"failed","succeeded" : false}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: "{\"userID\":\"u\",\"status\":\"failed\",\"succeeded\" : \n false}"
+        body: "{\"userID\":\"u\",\"status\":\"failed\",\"succeeded\" : \n false}",
+        contentType: jsonCT,
+        redirected: false
       )
     )
 
@@ -227,73 +282,97 @@ final class TableRowEditorAndFetchValidationTests: XCTestCase {
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended"}"#
+        body: #"{"userID":"u","status":"suspended"}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended","succeeded":"true"}"#
+        body: #"{"userID":"u","status":"suspended","succeeded":"true"}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended","succeeded":1}"#
+        body: #"{"userID":"u","status":"suspended","succeeded":1}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended","succeeded":null}"#
+        body: #"{"userID":"u","status":"suspended","succeeded":null}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":123,"status":"suspended","succeeded":true}"#
+        body: #"{"userID":123,"status":"suspended","succeeded":true}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"","status":"suspended","succeeded":true}"#
+        body: #"{"userID":"","status":"suspended","succeeded":true}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"","succeeded":true}"#
+        body: #"{"userID":"u","status":"","succeeded":true}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":null,"succeeded":true}"#
+        body: #"{"userID":"u","status":null,"succeeded":true}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended","succeeded":true,"succeeded":false}"#
+        body: #"{"userID":"u","status":"suspended","succeeded":true,"succeeded":false}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended","succeeded":true,"succeeded":true}"#
+        body: #"{"userID":"u","status":"suspended","succeeded":true,"succeeded":true}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","userID":"u2","status":"suspended","succeeded":true}"#
+        body: #"{"userID":"u","userID":"u2","status":"suspended","succeeded":true}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended","status":"active","succeeded":true}"#
+        body: #"{"userID":"u","status":"suspended","status":"active","succeeded":true}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
 
@@ -301,25 +380,33 @@ final class TableRowEditorAndFetchValidationTests: XCTestCase {
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended","succeeded":true"#
+        body: #"{"userID":"u","status":"suspended","succeeded":true"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"userID":"u","status":"suspended","succeeded":true} trailing"#
+        body: #"{"userID":"u","status":"suspended","succeeded":true} trailing"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"nested":{"userID":"u","status":"ok","succeeded":true}}"#
+        body: #"{"nested":{"userID":"u","status":"ok","succeeded":true}}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isModerationSuccess(
         status: 200,
-        body: #"{"message":"{\"userID\":\"u\",\"status\":\"suspended\",\"succeeded\":true}"}"#
+        body: #"{"message":"{\"userID\":\"u\",\"status\":\"suspended\",\"succeeded\":true}"}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
 
@@ -328,48 +415,72 @@ final class TableRowEditorAndFetchValidationTests: XCTestCase {
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
         body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#,
-        requestedIDs: ["2026"]
+        requestedIDs: ["2026"],
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertTrue(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount": 0, "deletedIDs": []}"#
+        body: #"{"deletedCount": 0, "deletedIDs": []}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertTrue(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
         body: #"{"deletedCount": 2, "deletedIDs": ["a", "b"]}"#,
-        requestedIDs: ["b", "a"]
+        requestedIDs: ["b", "a"],
+        contentType: jsonCT,
+        redirected: false
       )
     )
 
     // Row deletion responses — 204, missing deletedIDs, count mismatch, non-JSON, redirected
-    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 204, body: ""))
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
-        status: 200,
-        body: #"{"deletedCount": 1}"#
+        status: 204, body: "", contentType: nil, redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount": 2, "deletedIDs": ["a"]}"#
+        body: #"{"deletedCount": 1}"#,
+        contentType: jsonCT,
+        redirected: false
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount": 2, "deletedIDs": ["a"]}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
         body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#,
-        contentType: "text/html; charset=utf-8"
+        contentType: "text/html; charset=utf-8",
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
         body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#,
+        contentType: nil,
+        redirected: false
+      )
+    )
+    XCTAssertFalse(
+      AdminFetchResponseCheck.isDeleteRowsSuccess(
+        status: 200,
+        body: #"{"deletedCount":1,"deletedIDs":["2026"]}"#,
+        contentType: jsonCT,
         redirected: true
       )
     )
@@ -378,44 +489,56 @@ final class TableRowEditorAndFetchValidationTests: XCTestCase {
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: "<!DOCTYPE html><html><body>Verify authentication deletedCount</body></html>"
+        body: "<!DOCTYPE html><html><body>Verify authentication deletedCount</body></html>",
+        contentType: "text/html",
+        redirected: false
       )
     )
-    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: ""))
-    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: "{}"))
-    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: "[]"))
-    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 401, body: #"{"deletedCount":1}"#))
-    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 403, body: #"{"deletedCount":1}"#))
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: "", contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: "{}", contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 200, body: "[]", contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 401, body: #"{"deletedCount":1}"#, contentType: jsonCT, redirected: false))
+    XCTAssertFalse(AdminFetchResponseCheck.isDeleteRowsSuccess(status: 403, body: #"{"deletedCount":1}"#, contentType: jsonCT, redirected: false))
 
     // Row deletion responses — truncated JSON, trailing garbage, nested & string spoofs
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":"#
+        body: #"{"deletedCount":"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1,"deletedIDs":["a"]"#
+        body: #"{"deletedCount":1,"deletedIDs":["a"]"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1} trailing"#
+        body: #"{"deletedCount":1} trailing"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"nested":{"deletedCount":1}}"#
+        body: #"{"nested":{"deletedCount":1}}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"message":"{\"deletedCount\":1,\"deletedIDs\":[\"a\"]}"}"#
+        body: #"{"message":"{\"deletedCount\":1,\"deletedIDs\":[\"a\"]}"}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
 
@@ -423,86 +546,155 @@ final class TableRowEditorAndFetchValidationTests: XCTestCase {
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":"1"}"#
+        body: #"{"deletedCount":"1"}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":true}"#
+        body: #"{"deletedCount":true}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":-1}"#
+        body: #"{"deletedCount":-1}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1.5}"#
+        body: #"{"deletedCount":1.5}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1e2}"#
+        body: #"{"deletedCount":1e2}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":01}"#
+        body: #"{"deletedCount":01}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":99999999999999999999999999999}"#
+        body: #"{"deletedCount":99999999999999999999999999999}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":null}"#
+        body: #"{"deletedCount":null}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1,"deletedIDs":"not-array"}"#
+        body: #"{"deletedCount":1,"deletedIDs":"not-array"}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1,"deletedIDs":null}"#
+        body: #"{"deletedCount":1,"deletedIDs":null}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1,"deletedIDs":[123]}"#
+        body: #"{"deletedCount":1,"deletedIDs":[123]}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1,"deletedIDs":["a",null]}"#
+        body: #"{"deletedCount":1,"deletedIDs":["a",null]}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1,"deletedCount":1}"#
+        body: #"{"deletedCount":1,"deletedCount":1}"#,
+        contentType: jsonCT,
+        redirected: false
       )
     )
     XCTAssertFalse(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,
-        body: #"{"deletedCount":1,"deletedIDs":["a"],"deletedIDs":["b"]}"#
+        body: #"{"deletedCount":1,"deletedIDs":["a"],"deletedIDs":["b"]}"#,
+        contentType: jsonCT,
+        redirected: false
       )
+    )
+  }
+
+  func testAdminFetchErrorMessagesCoverAuthUnexpectedAndPartialBatchStates() {
+    XCTAssertEqual(
+      AdminFetchErrorMessage.rowDelete(status: 403),
+      "Authentication or MFA verification is required to delete this row (HTTP 403)."
+    )
+    XCTAssertEqual(
+      AdminFetchErrorMessage.rowDelete(status: 200),
+      "Could not delete row: unexpected server response (re-authenticate and try again)."
+    )
+    XCTAssertEqual(
+      AdminFetchErrorMessage.rowDelete(status: 500),
+      "Could not delete row (HTTP 500)."
+    )
+
+    XCTAssertEqual(
+      AdminFetchErrorMessage.itemsDelete(status: 401),
+      "Authentication or MFA verification is required to delete items (HTTP 401)."
+    )
+    XCTAssertEqual(
+      AdminFetchErrorMessage.itemsDelete(status: 200),
+      "Could not delete items: unexpected server response (re-authenticate and try again)."
+    )
+    XCTAssertEqual(
+      AdminFetchErrorMessage.itemsDelete(status: 502),
+      "Could not delete items (HTTP 502)."
+    )
+
+    XCTAssertEqual(
+      AdminFetchErrorMessage.userModeration(label: "Suspend", status: 401, completedCount: 0),
+      "Suspend requires active administrator authentication (HTTP 401)."
+    )
+    XCTAssertEqual(
+      AdminFetchErrorMessage.userModeration(label: "Ban", status: 200, completedCount: 1),
+      "Ban failed: unexpected server response (re-authenticate and try again). 1 earlier user succeeded; reload to refresh statuses."
+    )
+    XCTAssertEqual(
+      AdminFetchErrorMessage.userModeration(label: "Suspend", status: 500, completedCount: 3),
+      "Suspend failed (HTTP 500). 3 earlier users succeeded; reload to refresh statuses."
     )
   }
 }
