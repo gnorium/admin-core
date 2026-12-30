@@ -295,20 +295,16 @@ public enum AdminSlugGenerator {
 
       case .checkbox:
         let isChecked = value == "true" || value == "1" || value == "on"
-        FieldView(id: fieldID, optional: !field.required) {
+        CheckboxView(
+          id: fieldID,
+          name: effectiveName,
+          value: true,
+          checked: isChecked,
+          disabled: field.readOnly,
+          required: field.required
+        ) {
           field.label
-        } input: {
-          CheckboxView(
-            id: fieldID,
-            name: effectiveName,
-            value: true,
-            checked: isChecked,
-            disabled: field.readOnly,
-            required: field.required
-          ) {
-            field.label
-          }
-        } helpText: {
+        } description: {
           if let help = field.helpText, !help.isEmpty {
             help
           }
@@ -400,6 +396,11 @@ public enum AdminSlugGenerator {
               borderColor(borderColorDisabled)
               cursor(cursorNotAllowed)
             }
+            descendant(".admin-multiselect-control:focus-visible") {
+              borderColor(borderColorBlueFocus)
+              outline(borderWidthThick, .solid, borderColorBlueFocus)
+              outlineOffset(borderWidthBase)
+            }
           }
         } helpText: {
           if let help = field.helpText, !help.isEmpty {
@@ -479,6 +480,11 @@ public enum AdminSlugGenerator {
               color(colorBase)
             }
             descendant(".admin-tag-remove") {
+              display(.inlineFlex)
+              alignItems(.center)
+              justifyContent(.center)
+              minWidth(px(24))
+              minHeight(px(24))
               border(.none)
               backgroundColor(.transparent)
               color(colorSubtle)
@@ -486,6 +492,11 @@ public enum AdminSlugGenerator {
               padding(0)
               fontSize(fontSizeMedium16)
               lineHeight(lineHeightSmall22)
+              borderRadius(borderRadiusMinimal)
+              pseudoClass(.focusVisible) {
+                outline(borderWidthThick, .solid, borderColorBlueFocus)
+                outlineOffset(borderWidthBase)
+              }
             }
             descendant(".admin-tags-entry") {
               display(.flex)
@@ -503,6 +514,11 @@ public enum AdminSlugGenerator {
               backgroundColor(backgroundColorBase)
               border(borderWidthBase, .solid, borderColorInputBinary)
               borderRadius(borderRadiusBase)
+              pseudoClass(.focusVisible) {
+                borderColor(borderColorBlueFocus)
+                outline(borderWidthThick, .solid, borderColorBlueFocus)
+                outlineOffset(borderWidthBase)
+              }
             }
             descendant(".admin-tag-add") {
               paddingBlock(spacing12)
@@ -516,6 +532,10 @@ public enum AdminSlugGenerator {
               borderRadius(borderRadiusBase)
               cursor(.pointer)
               whiteSpace(.nowrap)
+              pseudoClass(.focusVisible) {
+                outline(borderWidthThick, .solid, borderColorBlueFocus)
+                outlineOffset(borderWidthBase)
+              }
             }
           }
         } helpText: {

@@ -26,17 +26,15 @@
             h1 { "Sign In" }
               .class("admin-sign-in-title")
 
-            p { "Sign in to manage content" }
+            p { "Sign in to manage content." }
               .class("admin-sign-in-subtitle")
           }
           .class("admin-sign-in-heading")
 
           if let error = errorMessage, !error.isEmpty {
-            div {
-              p { error }
-                .class("admin-sign-in-error-message")
+            AlertView(type: .error, allowUserDismiss: false) {
+              error
             }
-            .class("error-banner")
           }
 
           form {
@@ -45,7 +43,8 @@
                 "Username"
               } input: {
                 TextInputView(
-                  id: "username", name: "username", placeholder: "Username", required: true)
+                  id: "username", name: "username", placeholder: "Username", required: true,
+                  autocomplete: .username)
               }
             }
 
@@ -55,7 +54,7 @@
               } input: {
                 TextInputView(
                   id: "password", name: "password", placeholder: "Password", type: .password,
-                  required: true)
+                  required: true, autocomplete: .currentPassword)
               }
             }
 
@@ -64,9 +63,7 @@
               fullWidth: true)
 
             div {
-              a { "← Back to Site" }
-                .href("/")
-                .class("admin-sign-in-back-link")
+              LinkView(url: "/") { "Back to site" }
             }
             .class("admin-sign-in-back")
           }
@@ -114,33 +111,12 @@
           color(colorSubtle)
           margin(0)
         }
-        descendant(".error-banner") {
-          backgroundColor(backgroundColorRedSubtle)
-          border(borderWidthBase, .solid, borderColorRed)
-          borderRadius(borderRadiusBase)
-          padding(spacing16)
-        }
-        descendant(".admin-sign-in-error-message") {
-          fontFamily(typographyFontSans)
-          margin(0)
-          fontSize(fontSizeMedium16)
-          color(colorRed)
-        }
         descendant(".admin-sign-in-form") {
           display(.flex)
           flexDirection(.column)
           gap(spacing24)
         }
         descendant(".admin-sign-in-back") { textAlign(.center) }
-        descendant(".admin-sign-in-back-link") {
-          display(.inlineBlock)
-          fontSize(fontSizeMedium16)
-          color(colorSubtle)
-          textDecoration(.none)
-          fontFamily(typographyFontSans)
-          fontWeight(fontWeightNormal)
-          pseudoClass(.hover) { color(colorBase) }
-        }
       }
     }
   }

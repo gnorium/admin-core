@@ -29,7 +29,7 @@
       let dashboardBase = config.dashboardRoute
 
       return TableView(
-        captionContent: "",
+        captionContent: admin.modelNamePlural.isEmpty ? admin.modelName : admin.modelNamePlural,
         hideCaption: true,
         columns: admin.listFields.map { field in
           TableView.Column(
@@ -99,7 +99,7 @@
         div {
           div { "No \(admin.modelNamePlural.lowercased()) found" }
             .class("index-empty-title")
-          div { "Click 'Add \(admin.modelName)' above to create one" }
+          div { "Click 'Add \(admin.modelName)' above to create one." }
             .class("index-empty-description")
         }
         .class("index-empty-state")

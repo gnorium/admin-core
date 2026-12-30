@@ -28,9 +28,10 @@
             .class("register-title")
 
           div {
-            if let error = errorMessage {
-              div { error }
-                .class("register-error")
+            if let error = errorMessage, !error.isEmpty {
+              AlertView(type: .error, allowUserDismiss: false) {
+                error
+              }
             }
 
             form {
@@ -39,7 +40,8 @@
                   "Username"
                 } input: {
                   TextInputView(
-                    id: "username", name: "username", placeholder: "Username", required: true)
+                    id: "username", name: "username", placeholder: "Username", required: true,
+                    autocomplete: .username)
                 }
 
                 FieldView(id: "email") {
@@ -47,7 +49,7 @@
                 } input: {
                   TextInputView(
                     id: "email", name: "email", placeholder: "Email address", type: .email,
-                    required: true)
+                    required: true, autocomplete: .email)
                 }
 
                 FieldView(id: "password") {
@@ -55,7 +57,7 @@
                 } input: {
                   TextInputView(
                     id: "password", name: "password", placeholder: "Password",
-                    type: .password, required: true,
+                    type: .password, required: true, autocomplete: .newPassword,
                     inputAttributes: [("aria-describedby", "password-help-text")])
                 } helpText: {
                   "Choose a strong password."
@@ -107,15 +109,6 @@
           display(.flex)
           flexDirection(.column)
           gap(spacing24)
-        }
-        descendant(".register-error") {
-          color(colorRed)
-          backgroundColor(backgroundColorRedSubtle)
-          padding(spacing16)
-          borderRadius(borderRadiusBase)
-          textAlign(.center)
-          fontSize(fontSizeMedium16)
-          fontWeight(fontWeightNormal)
         }
         descendant(".admin-register-form") {
           display(.flex)

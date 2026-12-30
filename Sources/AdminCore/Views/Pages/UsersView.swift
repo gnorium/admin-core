@@ -122,7 +122,7 @@ internal enum UsersBulkActionPrompt {
     /// Creates users view configuration.
     public init(
       title: String = "Users",
-      subtitle: String = "Manage user accounts, roles, and security",
+      subtitle: String = "Manage user accounts, roles, and security.",
       baseURL: String? = nil,
       showMFAColumn: Bool = true,
       bulkActions: [BulkAction] = [
@@ -247,7 +247,7 @@ internal enum UsersBulkActionPrompt {
       } emptyState: {
         div { "No users found" }
           .class("users-empty-title")
-        div { "Users will appear here when accounts are created" }
+        div { "Users will appear here when accounts are created." }
           .class("users-empty-description")
       }
       .build()
@@ -465,7 +465,7 @@ internal enum UsersBulkActionPrompt {
           }
           if let target = event.target,
             target.closest(
-              "a, button, input, label, select, textarea, summary, [role='button'], [role='link'], [data-tooltip-trigger], .table-selection-container"
+              "a, button, input, label, select, textarea, summary, [role='button'], [role='link'], .tooltip-trigger, .table-selection-container"
             ) != nil
           {
             return
@@ -475,6 +475,8 @@ internal enum UsersBulkActionPrompt {
           }
         }
       }
+
+      updateButtonStates()
     }
 
     private struct SelectedUser {

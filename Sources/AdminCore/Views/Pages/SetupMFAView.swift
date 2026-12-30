@@ -60,7 +60,7 @@
           section {
             h2 { "Scan the QR code" }
               .class("setup-mfa-step-title")
-            p { "Open an authenticator app, such as 1Password, Google Authenticator or Authy, and scan this code." }
+            p { "Open an authenticator app, such as 1Password, Google Authenticator, or Authy, and scan this code." }
               .class("setup-mfa-step-text")
             // Drawn here by the client; the children it draws are presentational.
             div {}
@@ -180,6 +180,11 @@
           borderRadius(borderRadiusBase)
         }
         descendant(".setup-mfa-qr-code img") { display(.block) }
+        descendant(".setup-mfa-form") {
+          display(.flex)
+          flexDirection(.column)
+          gap(spacing24)
+        }
       }
     }
   }

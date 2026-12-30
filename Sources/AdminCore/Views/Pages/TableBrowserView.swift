@@ -442,7 +442,7 @@ internal enum TableBrowserDeletePrompt {
       } emptyState: {
         div { "No data" }
           .class("table-browser-empty-title")
-        div { "This table has no rows" }
+        div { "This table has no rows." }
           .class("table-browser-empty-description")
       }
       .build()
@@ -681,6 +681,8 @@ internal enum TableBrowserDeletePrompt {
 
       _ = window.addEventListener("pageshow") { [self] _ in
         self.deleting = false
+        self.selectedRows = self.collectSelectedRows(in: tableView)
+        self.updateButtonStates()
       }
 
       // Listen for selection changes from TableView; read checkbox values directly
@@ -775,7 +777,7 @@ internal enum TableBrowserDeletePrompt {
             }
             if let target = event.target,
               target.closest(
-                "a, button, input, label, select, textarea, summary, [role='button'], [role='link'], [data-tooltip-trigger], .table-selection-container"
+                "a, button, input, label, select, textarea, summary, [role='button'], [role='link'], .tooltip-trigger, .table-selection-container"
               ) != nil
             {
               return
@@ -786,6 +788,9 @@ internal enum TableBrowserDeletePrompt {
           }
         }
       }
+
+      selectedRows = collectSelectedRows(in: tableView)
+      updateButtonStates()
     }
 
     private func collectSelectedRows(in tableView: DOM.Element) -> [SelectedRow] {
