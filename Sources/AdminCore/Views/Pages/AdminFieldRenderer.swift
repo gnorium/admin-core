@@ -172,7 +172,7 @@ public enum AdminPathEncoding {
   }
 }
 
-/// Disjoint structured form-field namespaces for row editing (`Contract C6`).
+/// Disjoint structured form-field namespaces for row editing.
 ///
 /// Column names are encoded via ``AdminPathEncoding/segment(_:)`` inside bracketed
 /// prefixes so no SQL column (`_id`, `_row_version`, `_null_foo`, `__gnorium_meta[id]`,
@@ -712,9 +712,9 @@ public enum AdminSlugGenerator {
   import WebTypes
 
   /// Client hydration for admin form fields rendered by `AdminFieldRenderer`:
-  /// - Tag chip creation/removal submitting repeated `<input type="hidden">` values (`F180`)
-  /// - Slug auto-generation from `data-slug-source-id` during create until manual edit (`F181`)
-  /// - Required `SelectView` validation with inline error, `aria-invalid`, and focus (`F182`)
+  /// - Tag chip creation/removal submitting repeated `<input type="hidden">` values
+  /// - Slug auto-generation from `data-slug-source-id` during create until manual edit
+  /// - Required `SelectView` validation with inline error, `aria-invalid`, and focus
   public class AdminFieldHydration: @unchecked Sendable {
     public static nonisolated(unsafe) var instance: AdminFieldHydration?
 

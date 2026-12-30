@@ -6,11 +6,11 @@ import XCTest
 
 @testable import AdminCore
 
-/// Wave 29 WP-29A unit tests for Audit #35 findings #13, #25 (admin-core), and #28 (admin-core):
-/// - #13: `TableBrowserView` `.selection-count` announces selection updates politely via `role="status"` + `aria-atomic="true"`
-/// - #25: `RegisterView` aligns labels and placeholders verbatim (`Username`, `Email address`, `Password`) and places password guidance in `.field-help-text`
-/// - #28: `TableBrowserView` and `UsersView` empty-state titles rely on `.table-empty-state-content` flex gap rather than bottom margins
-final class Wave29AdminAccessibilityTests: XCTestCase {
+/// Unit tests for AdminCore accessibility and empty-state layout:
+/// - `TableBrowserView` `.selection-count` announces selection updates politely via `role="status"` + `aria-atomic="true"`
+/// - `RegisterView` aligns labels and placeholders verbatim (`Username`, `Email address`, `Password`) and places password guidance in `.field-help-text`
+/// - `TableBrowserView` and `UsersView` empty-state titles rely on `.table-empty-state-content` flex gap rather than bottom margins
+final class AdminAccessibilityTests: XCTestCase {
   private func elements(in node: DOM.Node) -> [DOM.Element] {
     if let fragment = node as? DOM.DocumentFragment {
       return fragment.children.flatMap { elements(in: $0) }

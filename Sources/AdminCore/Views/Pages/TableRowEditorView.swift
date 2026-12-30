@@ -90,7 +90,7 @@
           ])
           let editableColumns = columns.filter { !systemFields.contains($0) }
 
-          // Disjoint metadata namespace (`Contract C6`): always emitted, never
+          // Disjoint metadata namespace: always emitted, never
           // suppressed by SQL columns named `_id`, `_row_version`, or `_null_*`.
           input()
             .type(.hidden)
@@ -328,7 +328,7 @@
 
   /// Client hydration for ``TableRowEditorView``: tracks dirty column segments
   /// by exact UTF-8 bytes and writes `__gnorium_meta[changed]` so untouched
-  /// multiline `\n` values are never rewritten to `\r\n` on save (`F178`).
+  /// multiline `\n` values are never rewritten to `\r\n` on save.
   public class TableRowEditorHydration: @unchecked Sendable {
     public static nonisolated(unsafe) var instance: TableRowEditorHydration?
 

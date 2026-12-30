@@ -5,7 +5,7 @@ import XCTest
 
 @testable import AdminCore
 
-final class AdminCoreAuditTests: XCTestCase {
+final class TableBrowserAndFieldRendererTests: XCTestCase {
   private func elements(in node: DOM.Node) -> [DOM.Element] {
     if let fragment = node as? DOM.DocumentFragment {
       return fragment.children.flatMap { elements(in: $0) }
@@ -31,7 +31,7 @@ final class AdminCoreAuditTests: XCTestCase {
     return (node as? DOM.Element)?.children.map { text(in: $0) }.joined() ?? ""
   }
 
-  // MARK: - P1-01: Missing or empty primary keys never substitute row indices
+  // MARK: - Missing or empty primary keys never substitute row indices
 
   func testTableBrowserOmitsSelectionAndLinksForMissingOrEmptyPrimaryKeys() throws {
     let view = TableBrowserView(
@@ -134,7 +134,7 @@ final class AdminCoreAuditTests: XCTestCase {
     XCTAssertTrue(elements(in: rows[1]).filter { $0.tag == "a" }.isEmpty)
   }
 
-  // MARK: - P1-07: Keyboard-accessible row-detail links in TableBrowserView & UsersView
+  // MARK: - Keyboard-accessible row-detail links in TableBrowserView & UsersView
 
   func testTableBrowserRendersKeyboardAccessibleEncodedDetailLinksEvenWhenReadOnly() throws {
     let view = TableBrowserView(
@@ -186,7 +186,7 @@ final class AdminCoreAuditTests: XCTestCase {
     XCTAssertTrue(elements(in: rows[1]).filter { $0.tag == "input" && attribute("name", in: $0) == "row-selection" }.isEmpty)
   }
 
-  // MARK: - P2-01: Admin custom selects associate combobox with visible label & listbox
+  // MARK: - Admin custom selects associate combobox with visible label & listbox
 
   func testAdminFieldRendererSelectAssociatesComboboxWithLabelAndListbox() throws {
     let requiredField = FieldConfig(

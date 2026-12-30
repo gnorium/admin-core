@@ -6,13 +6,13 @@ import XCTest
 
 @testable import AdminCore
 
-/// Wave 38 WP-38M unit tests for Findings #29 and #30 (encoder/client contract):
-/// - #29: `Registry.register(_:)` constructs `AnyModelAdmin` before acquiring its lock so
+/// Unit tests for `Registry` locking and `AdminPathEncoding` contract:
+/// - `Registry.register(_:)` constructs `AnyModelAdmin` before acquiring its lock so
 ///   `ModelAdmin` getters that query `Registry.shared` never self-deadlock.
-/// - #30: `AdminPathEncoding` applies a reversible tilde-prefix dot-segment bijection shared
+/// - `AdminPathEncoding` applies a reversible tilde-prefix dot-segment bijection shared
 ///   across server views and client hydration so primary keys like `"."` and `".."` never
 ///   normalize to parent/sibling routes.
-final class Wave38RegistryAndPathEncodingTests: XCTestCase {
+final class RegistryAndPathEncodingTests: XCTestCase {
   override func setUp() {
     super.setUp()
     Registry.shared.clear()

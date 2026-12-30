@@ -38,7 +38,7 @@ internal enum TableBrowserDeletePrompt {
     /// Column name used as the row primary key (default `"id"`).
     public let primaryKey: String
     /// When `true`, the primary key column is masked/confidential and row
-    /// links, selection, edit, and delete actions are suppressed (`F101`).
+    /// links, selection, edit, and delete actions are suppressed.
     public let primaryKeyMasked: Bool
 
     /// Creates table browser configuration.
@@ -60,7 +60,7 @@ internal enum TableBrowserDeletePrompt {
     }
   }
 
-  /// Schema-derived metadata for one database table column (`Contract C6`).
+  /// Schema-derived metadata for one database table column.
   ///
   /// ``TableRowCreatorView`` excludes columns strictly by `isGenerated || isReadOnly`,
   /// never by hardcoded column names such as `"id"`.
@@ -182,13 +182,13 @@ internal enum TableBrowserDeletePrompt {
   public struct TableRowData: Sendable {
     /// Column name → display value.
     public let cells: [String: String]
-    /// Opaque row concurrency version token emitted as `data-row-version` (`F98`).
+    /// Opaque row concurrency version token emitted as `data-row-version`.
     public let rowVersion: String?
-    /// Columns holding SQL `NULL` (rendered distinctly from literal `"NULL"`, `F100`).
+    /// Columns holding SQL `NULL` (rendered distinctly from literal `"NULL"`).
     public let nullColumns: Set<String>
-    /// Columns whose values were truncated for browser display (`F100`).
+    /// Columns whose values were truncated for browser display.
     public let truncatedColumns: Set<String>
-    /// Whether this row permits navigation, selection, editing, and deletion (`F101`).
+    /// Whether this row permits navigation, selection, editing, and deletion.
     public let actionable: Bool
 
     /// Creates a browser row.

@@ -4,11 +4,10 @@ import WebComponents
 import XCTest
 @testable import AdminCore
 
-/// Wave 37 (`WP-37E`, Finding #13 [P2]):
 /// Verifies `ManageMFAView` associates server-rendered code errors with
 /// `aria-invalid="true"` and `aria-describedby` while preserving the field
 /// description ID in both clean and error states.
-final class Wave37ManageMFAValidationTests: XCTestCase {
+final class ManageMFAValidationTests: XCTestCase {
   private func attribute(_ name: String, in element: DOM.Element) -> String? {
     element.attributes.first { $0.0 == name }?.1
   }

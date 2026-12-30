@@ -6,13 +6,13 @@ import XCTest
 
 @testable import AdminCore
 
-/// Wave 47 WP-47G unit tests for Audit #47 findings in `admin-core`:
-/// - F02: `CopyableCodeView` status live region and completion-gated feedback (`RecoveryCodesView`, `SetupMFAView`)
-/// - F18: `UsersView` `.users-stats` auto-fit grid with `min-inline-size: 0` for 320px reflow
-/// - F21: `UsersView` & `TableBrowserView` row-selection accessible labels, `data-row-label`, and single-row confirmations
-/// - F28: `TableRowEditorView` column-scoped `"Set <column> to NULL"` checkbox labels with visually hidden column segment
-/// - F30: `AdminSidebarView` `aria-labelledby="admin-sidebar-heading"` and `AdminCore.NavbarView` `aria-label` landmarks
-final class Wave47AdminA11yClipboardAndMobileTests: XCTestCase {
+/// Accessibility, clipboard feedback, and mobile reflow unit tests for `admin-core`:
+/// - `CopyableCodeView` status live region and completion-gated feedback (`RecoveryCodesView`, `SetupMFAView`)
+/// - `UsersView` `.users-stats` auto-fit grid with `min-inline-size: 0` for 320px reflow
+/// - `UsersView` & `TableBrowserView` row-selection accessible labels, `data-row-label`, and single-row confirmations
+/// - `TableRowEditorView` column-scoped `"Set <column> to NULL"` checkbox labels with visually hidden column segment
+/// - `AdminSidebarView` `aria-labelledby="admin-sidebar-heading"` and `AdminCore.NavbarView` `aria-label` landmarks
+final class AdminA11yClipboardAndMobileTests: XCTestCase {
   private func elements(in node: DOM.Node) -> [DOM.Element] {
     if let fragment = node as? DOM.DocumentFragment {
       return fragment.children.flatMap { elements(in: $0) }
@@ -52,7 +52,7 @@ final class Wave47AdminA11yClipboardAndMobileTests: XCTestCase {
     return String(css[start..<end])
   }
 
-  // MARK: - F02: CopyableCodeView status region & clipboard completion feedback
+  // MARK: - CopyableCodeView status region & clipboard completion feedback
 
   func testCopyableCodeViewRendersPoliteStatusRegionAndVisuallyHiddenCSS() throws {
     var builtNode: DOM.Node?
@@ -139,7 +139,7 @@ final class Wave47AdminA11yClipboardAndMobileTests: XCTestCase {
     XCTAssertEqual(attribute("aria-live", in: recoveryStatus), "polite")
   }
 
-  // MARK: - F18: UsersView .users-stats auto-fit grid for 320px reflow
+  // MARK: - UsersView .users-stats auto-fit grid for 320px reflow
 
   func testUsersViewStatsUseAutoFitGridWithMinInlineSizeZero() throws {
     let sheets = HTMLGlobalStyle.collecting {
@@ -171,7 +171,7 @@ final class Wave47AdminA11yClipboardAndMobileTests: XCTestCase {
     XCTAssertTrue(statCardRule.contains("padding: var(--spacing-16)"))
   }
 
-  // MARK: - F21: Row identity in UsersView & TableBrowserView selection and confirmations
+  // MARK: - Row identity in UsersView & TableBrowserView selection and confirmations
 
   func testUsersViewRendersDistinctSelectionLabelsAndRowLabels() throws {
     let root = UsersView(
@@ -314,7 +314,7 @@ final class Wave47AdminA11yClipboardAndMobileTests: XCTestCase {
     )
   }
 
-  // MARK: - F28: Column-scoped "Set <column> to NULL" labels in TableRowEditorView
+  // MARK: - Column-scoped "Set <column> to NULL" labels in TableRowEditorView
 
   func testTableRowEditorNullableCheckboxesIncludeColumnNameInAccessibleLabel() throws {
     var builtNode: DOM.Node?
@@ -375,7 +375,7 @@ final class Wave47AdminA11yClipboardAndMobileTests: XCTestCase {
     XCTAssertTrue(hiddenRule.contains("clip: rect("))
   }
 
-  // MARK: - F30: AdminSidebarView and AdminCore.NavbarView landmarks
+  // MARK: - AdminSidebarView and AdminCore.NavbarView landmarks
 
   func testAdminSidebarAndNavbarExposeDistinctAccessibleNavLandmarks() throws {
     let sidebarRoot = AdminSidebarView().build()

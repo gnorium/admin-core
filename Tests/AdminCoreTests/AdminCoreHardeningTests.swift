@@ -6,9 +6,9 @@ import XCTest
 
 @testable import AdminCore
 
-/// Wave 58 WP-58O hardening unit tests covering Audit #58 Findings `F177`–`F191`
-/// and Contract C6 across `admin-core` (and verifying Wave 52 `SetupMFAView` remains intact).
-final class Wave58AdminCoreHardeningTests: XCTestCase {
+/// Hardening unit tests covering forms, field renderers, routing, pagination,
+/// bulk deletion, and registry contracts across `admin-core`.
+final class AdminCoreHardeningTests: XCTestCase {
   override func setUp() {
     super.setUp()
     Configuration.shared = Configuration(baseRoute: "/admin-console")
@@ -46,7 +46,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     return (node as? DOM.Element)?.children.map { text(in: $0) }.joined() ?? ""
   }
 
-  // MARK: - F177: Disjoint form namespaces prevent column/metadata collisions
+  // MARK: - Disjoint form namespaces prevent column/metadata collisions
 
   func testTableRowEditorDisjointNamespacesNeverCollideWithReservedColumns() throws {
     let view = TableRowEditorView(
@@ -90,7 +90,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertNil(all.first { attribute("name", in: $0) == "_row_version" })
   }
 
-  // MARK: - F178: CRLF normalization vs exact UTF-8 byte equality
+  // MARK: - CRLF normalization vs exact UTF-8 byte equality
 
   func testAdminRowEditFormCRLFNormalizationAndExactUTF8Equality() {
     XCTAssertTrue(AdminRowEditForm.crlfNormalizedEqual("a\nb", "a\r\nb"))
@@ -100,7 +100,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertTrue(AdminRowEditForm.utf8Equal("hello\nworld", "hello\nworld"))
   }
 
-  // MARK: - F179: Schema-driven TableRowCreatorView never hides non-generated `id`
+  // MARK: - Schema-driven TableRowCreatorView never hides non-generated `id`
 
   func testTableRowCreatorExcludesOnlyGeneratedOrReadOnlyMetadata() throws {
     let view = TableRowCreatorView(
@@ -122,7 +122,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertNil(all.first { attribute("name", in: $0) == "created_at" })
   }
 
-  // MARK: - F180: Multiselect and tag controls preserve multiValues, required, readOnly
+  // MARK: - Multiselect and tag controls preserve multiValues, required, readOnly
 
   func testAdminFieldRendererPreservesMultiSelectAndTags() throws {
     let rolesField = FieldConfig.multiSelect(
@@ -177,7 +177,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertEqual(tagsElements.filter { hasClass("admin-tag-add", in: $0) }.count, 1)
   }
 
-  // MARK: - F181: Slug source binding metadata & slugify helper
+  // MARK: - Slug source binding metadata & slugify helper
 
   func testSlugFieldEmitsSourceBindingAndSlugifyBehavior() throws {
     let field = FieldConfig.slug("slug", label: "Slug", from: "title")
@@ -197,7 +197,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertEqual(AdminSlugGenerator.slugify("  Foo__Bar--Baz  "), "foo-bar-baz")
   }
 
-  // MARK: - F182: Required SelectView carries data-required and aria-required
+  // MARK: - Required SelectView carries data-required and aria-required
 
   func testRequiredSelectMarksDataRequiredAndAriaRequired() throws {
     let field = FieldConfig.select("kind", label: "Kind", options: [("a", "A")], required: true)
@@ -208,7 +208,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertEqual(attribute("aria-required", in: handle), "true")
   }
 
-  // MARK: - F183: Custom admin base routes and empty-base disabling
+  // MARK: - Custom admin base routes and empty-base disabling
 
   func testCustomAdminBaseRoutePropagatesAndEmptyBaseDisablesActions() throws {
     Configuration.shared = Configuration(baseRoute: "/ops/")
@@ -239,7 +239,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertTrue(emptyUsersEls.filter { hasClass("users-pagination", in: $0) }.isEmpty)
   }
 
-  // MARK: - F185: Strict bulk-delete JSON verification
+  // MARK: - Strict bulk-delete JSON verification
 
   func testDeleteRowsValidationChecksContentTypeRedirectAndMatchingIDs() {
     let uuid = "550e8400-e29b-41d4-a716-446655440000"
@@ -286,7 +286,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     )
   }
 
-  // MARK: - F186 & F187: Pagination clamping, overflow-safe ordinals, `#` column collision
+  // MARK: - Pagination clamping, overflow-safe ordinals, `#` column collision
 
   func testTableBrowserAndUsersClampPaginationAvoidOverflowAndIsolateHashColumn() throws {
     let browser = TableBrowserView(
@@ -324,7 +324,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertFalse(userLinks.contains { $0.hasSuffix("?page=98") })
   }
 
-  // MARK: - F188 & F189: Registry validation and deterministic secondary sort
+  // MARK: - Registry validation and deterministic secondary sort
 
   private struct DuplicateFieldAdmin: ModelAdmin {
     let modelName = "Dup"
@@ -363,7 +363,7 @@ final class Wave58AdminCoreHardeningTests: XCTestCase {
     XCTAssertEqual(Registry.shared.allAdmins().map(\.urlPath), ["alpha-items", "beta-items"])
   }
 
-  // MARK: - F191: Bulk moderation button disabled predicate
+  // MARK: - Bulk moderation button disabled predicate
 
   func testUsersBulkActionDisabledStateStaysDisabledWhileInFlight() {
     XCTAssertTrue(UsersBulkActionState.buttonsDisabled(inFlight: true, hasSelection: true, hasValidBaseURL: true))

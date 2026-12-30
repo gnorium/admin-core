@@ -34,7 +34,7 @@
     }
 
     /// True iff `uri` is a non-empty `otpauth://totp/` provisioning URI with a
-    /// non-empty payload and no whitespace or ASCII control characters (`F07`).
+    /// non-empty payload and no whitespace or ASCII control characters.
     public static func isValidOTPAuthURI(_ uri: String?) -> Bool {
       guard let uri, !uri.isEmpty else { return false }
       let prefix = "otpauth://totp/"

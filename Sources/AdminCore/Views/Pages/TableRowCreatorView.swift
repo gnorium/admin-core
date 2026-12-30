@@ -70,7 +70,7 @@
               )
             }
           } else {
-            // Raw mode — strictly governed by schema-derived metadata (`F179`),
+            // Raw mode — strictly governed by schema-derived metadata,
             // never hiding ordinary columns named `"id"`.
             for col in editableColumns {
               let isRequired = hasExplicitMetadata && !col.isNullable && !col.hasDefault

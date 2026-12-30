@@ -5,12 +5,12 @@ import XCTest
 
 @testable import AdminCore
 
-/// Wave 16 WP-16G unit tests for AdminCore views and mutation response checks:
-/// - ADMIN-01: TableRowEditorView hidden `_row_version` optimistic concurrency token
-/// - ADMIN-02: TableRowDetailsView & TableRowEditorView SQL `NULL` vs `""` vs whitespace separation
-/// - ADMIN-03: TableRowEditorView & TableBrowserView custom non-`id` primary key handling
-/// - ADMIN-04: Strict fetch response validation rejecting 200 HTML auth/MFA redirect bodies
-final class Wave16AdminCoreTests: XCTestCase {
+/// Unit tests for AdminCore views and mutation response checks:
+/// - TableRowEditorView hidden `_row_version` optimistic concurrency token
+/// - TableRowDetailsView & TableRowEditorView SQL `NULL` vs `""` vs whitespace separation
+/// - TableRowEditorView & TableBrowserView custom non-`id` primary key handling
+/// - Strict fetch response validation rejecting 200 HTML auth/MFA redirect bodies
+final class TableRowEditorAndFetchValidationTests: XCTestCase {
   private func elements(in node: DOM.Node) -> [DOM.Element] {
     if let fragment = node as? DOM.DocumentFragment {
       return fragment.children.flatMap { elements(in: $0) }
@@ -36,7 +36,7 @@ final class Wave16AdminCoreTests: XCTestCase {
     return (node as? DOM.Element)?.children.map { text(in: $0) }.joined() ?? ""
   }
 
-  // MARK: - ADMIN-02: TableRowDetailsView distinguishes SQL NULL, empty string "", and whitespace
+  // MARK: - TableRowDetailsView distinguishes SQL NULL, empty string "", and whitespace
 
   func testTableRowDetailsDistinguishesNullEmptyStringAndWhitespace() throws {
     let view = TableRowDetailsView(
@@ -77,7 +77,7 @@ final class Wave16AdminCoreTests: XCTestCase {
     XCTAssertEqual(text(in: textSpan), "hello")
   }
 
-  // MARK: - ADMIN-01, ADMIN-02, ADMIN-03: TableRowEditorView disjoint namespaces & custom PK
+  // MARK: - TableRowEditorView disjoint namespaces & custom PK
 
   func testTableRowEditorRendersRowVersionNullCheckboxesAndCustomPrimaryKeyOnly() throws {
     let view = TableRowEditorView(
@@ -152,7 +152,7 @@ final class Wave16AdminCoreTests: XCTestCase {
     XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == AdminRowEditForm.nullKey("year") })
   }
 
-  // MARK: - ADMIN-04: Fetch mutation response validation rejects HTML redirects & unexpected 2xx
+  // MARK: - Fetch mutation response validation rejects HTML redirects & unexpected 2xx
 
   func testAdminFetchResponseCheckAcceptsOnlyStrictJSONContractOr204() {
     // Moderation responses — valid
@@ -323,7 +323,7 @@ final class Wave16AdminCoreTests: XCTestCase {
       )
     )
 
-    // Row deletion responses — valid strict HTTP 200 JSON contract (`Contract C6`)
+    // Row deletion responses — valid strict HTTP 200 JSON contract
     XCTAssertTrue(
       AdminFetchResponseCheck.isDeleteRowsSuccess(
         status: 200,

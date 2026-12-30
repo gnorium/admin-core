@@ -6,9 +6,9 @@ import XCTest
 
 @testable import AdminCore
 
-/// Wave 59 **WP-59A** regression tests covering `F98`, `F100`, and `F101`
-/// on `AdminCore.TableBrowserView`.
-final class Wave59TableBrowserMaskedPKTests: XCTestCase {
+/// Regression tests for masked primary keys, JSON delete targets, and distinct
+/// cell states on `AdminCore.TableBrowserView`.
+final class TableBrowserMaskedPKTests: XCTestCase {
   override func setUp() {
     super.setUp()
     Configuration.shared = Configuration(baseRoute: "/admin-console")
@@ -36,7 +36,7 @@ final class Wave59TableBrowserMaskedPKTests: XCTestCase {
     return classes.split(whereSeparator: \.isWhitespace).contains(Substring(className))
   }
 
-  // MARK: - F101: Masked primary key suppresses links, selection, and mutation forms
+  // MARK: - Masked primary key suppresses links, selection, and mutation forms
 
   func testMaskedPrimaryKeySuppressesDetailLinksSelectionAndDeleteForm() throws {
     let view = TableBrowserView(
@@ -111,14 +111,14 @@ final class Wave59TableBrowserMaskedPKTests: XCTestCase {
       XCTAssertTrue(elements(in: row).filter { $0.tag == "input" && attribute("name", in: $0) == "row-selection" }.isEmpty)
     }
 
-    // F98: delete form carries JSON targets input rather than bare IDs.
+    // Delete form carries JSON targets input rather than bare IDs.
     let targetsInput = all.first { $0.tag == "input" && attribute("name", in: $0) == "targets" }
     XCTAssertNotNil(targetsInput)
     XCTAssertTrue(hasClass("table-browser-delete-targets", in: targetsInput!))
     XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == "ids" })
   }
 
-  // MARK: - F100: Distinct cell states for SQL NULL, literal "NULL", truncated, and redacted
+  // MARK: - Distinct cell states for SQL NULL, literal "NULL", truncated, and redacted
 
   func testDistinctCellStatesForNullLiteralTruncatedAndRedactedValues() throws {
     let view = TableBrowserView(
