@@ -267,4 +267,28 @@ final class RegistryAndPathEncodingTests: XCTestCase {
     let editorForm = try XCTUnwrap(elements(in: editorRoot).first { $0.tag == "form" })
     XCTAssertEqual(attribute("action", in: editorForm), "/admin/books/~..")
   }
+
+  func testAdminPathEncodingNormalizesBaseURLAndJoinsWithoutProtocolRelativeDoubleSlash() {
+    XCTAssertEqual(AdminPathEncoding.normalizedBaseURL(""), "")
+    XCTAssertEqual(AdminPathEncoding.normalizedBaseURL("   \t\n "), "")
+    XCTAssertEqual(AdminPathEncoding.normalizedBaseURL("/"), "/")
+    XCTAssertEqual(AdminPathEncoding.normalizedBaseURL("///"), "/")
+    XCTAssertEqual(AdminPathEncoding.normalizedBaseURL("/admin-console"), "/admin-console")
+    XCTAssertEqual(AdminPathEncoding.normalizedBaseURL("/admin-console/"), "/admin-console")
+    XCTAssertEqual(AdminPathEncoding.normalizedBaseURL("/ops///"), "/ops")
+    XCTAssertEqual(AdminPathEncoding.normalizedBaseURL(" /database/ "), "/database")
+
+    XCTAssertEqual(AdminPathEncoding.join("/", ["articles"]), "/articles")
+    XCTAssertEqual(AdminPathEncoding.join("/", ["articles", "42", "edit"]), "/articles/42/edit")
+    XCTAssertEqual(AdminPathEncoding.join("///", ["articles", "delete"]), "/articles/delete")
+    XCTAssertEqual(AdminPathEncoding.join("/ops/", ["articles", "row%2F1", "edit"]), "/ops/articles/row%2F1/edit")
+    XCTAssertEqual(AdminPathEncoding.join("/ops///", ["users", "u1", "suspend"]), "/ops/users/u1/suspend")
+    XCTAssertEqual(AdminPathEncoding.join("/admin", ["~.", "edit"]), "/admin/~./edit")
+    XCTAssertEqual(AdminPathEncoding.join("/", ["/articles", "/edit"]), "/articles/edit")
+    XCTAssertEqual(AdminPathEncoding.join("/", ["", "articles"]), "/articles")
+    XCTAssertEqual(AdminPathEncoding.join("/", []), "/")
+    XCTAssertEqual(AdminPathEncoding.join("/ops/", []), "/ops")
+    XCTAssertEqual(AdminPathEncoding.join("", ["articles"]), "")
+    XCTAssertEqual(AdminPathEncoding.join("   ", ["articles"]), "")
+  }
 }

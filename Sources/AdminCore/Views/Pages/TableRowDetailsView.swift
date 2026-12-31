@@ -279,7 +279,10 @@ internal enum AdminFetchErrorMessage {
                 buttonColor: .gray,
                 weight: .subtle,
                 size: .large,
-                url: "\(config.baseURL)/\(AdminPathEncoding.segment(tableName))/\(AdminPathEncoding.segment(rowID))/edit",
+                url: AdminPathEncoding.join(
+                  config.baseURL,
+                  [AdminPathEncoding.segment(tableName), AdminPathEncoding.segment(rowID), "edit"]
+                ),
                 class: "btn-edit-row"
               )
 
@@ -492,7 +495,7 @@ internal enum AdminFetchErrorMessage {
         tableName = actions.getAttribute(data("table")) ?? ""
         rowID = actions.getAttribute(data("row-id")) ?? ""
         rowVersion = actions.getAttribute(data("row-version")) ?? ""
-        baseURL = actions.getAttribute(data("base-url")) ?? ""
+        baseURL = AdminPathEncoding.normalizedBaseURL(actions.getAttribute(data("base-url")) ?? "")
       }
       if stringIsEmpty(rowVersion) {
         rowVersion = container.closest(".admin-console-table-row-details-meta")?.getAttribute(data("row-version")) ?? ""
@@ -557,10 +560,7 @@ internal enum AdminFetchErrorMessage {
 
         // A POST, never a link: a GET that deletes can be triggered from
         // another site, which the sign-in cookie (SameSite=Lax) follows.
-        let tableURL = stringJoin(
-          [self.baseURL, "/", AdminPathEncoding.segment(self.tableName)],
-          separator: ""
-        )
+        let tableURL = AdminPathEncoding.join(self.baseURL, [AdminPathEncoding.segment(self.tableName)])
         let options = RequestInit(
           method: "POST",
           headers: [
@@ -570,7 +570,7 @@ internal enum AdminFetchErrorMessage {
           ],
           body: .text(AdminDeletePayload.encodeTargets([(id: self.rowID, rowVersion: self.rowVersion)]))
         )
-        window.fetch(stringJoin([tableURL, "/delete"], separator: ""), options) { [self] response in
+        window.fetch(AdminPathEncoding.join(tableURL, ["delete"]), options) { [self] response in
           if AdminFetchResponseCheck.isDeleteRowsSuccess(
             status: response.status,
             body: response.text,

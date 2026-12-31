@@ -40,7 +40,7 @@ internal enum IndexDeletePrompt {
 
     public func build() -> DOM.Node {
       let config = Configuration.shared
-      let addURL = config.route("\(admin.urlPath)/new")
+      let addURL = config.route("\(AdminPathEncoding.segment(admin.urlPath))/new")
       let dashboardBase = config.dashboardRoute
 
       return section {
@@ -194,7 +194,7 @@ internal enum IndexDeletePrompt {
 
       // Read baseRoute and urlPath from server-rendered data attributes on .index-actions
       if let actions = root.querySelector(".index-actions") {
-        baseRoute = actions.getAttribute(data("base-route")) ?? ""
+        baseRoute = AdminPathEncoding.normalizedBaseURL(actions.getAttribute(data("base-route")) ?? "")
         urlPath = actions.getAttribute(data("url-path")) ?? ""
       }
 
@@ -302,16 +302,9 @@ internal enum IndexDeletePrompt {
       guard !deleting, ids.count == 1, let firstID = ids.first,
         !stringIsEmpty(baseRoute), !stringIsEmpty(urlPath)
       else { return }
-      window.location.href = stringJoin(
-        [
-          baseRoute,
-          "/",
-          AdminPathEncoding.segment(urlPath),
-          "/",
-          AdminPathEncoding.segment(firstID),
-          "/edit",
-        ],
-        separator: ""
+      window.location.href = AdminPathEncoding.join(
+        baseRoute,
+        [AdminPathEncoding.segment(urlPath), AdminPathEncoding.segment(firstID), "edit"]
       )
     }
 
@@ -349,7 +342,7 @@ internal enum IndexDeletePrompt {
 
       // A POST, never a link: a GET that deletes can be triggered from
       // another site, which the sign-in cookie (SameSite=Lax) follows.
-      let listURL = stringJoin([baseRoute, "/", AdminPathEncoding.segment(urlPath)], separator: "")
+      let listURL = AdminPathEncoding.join(baseRoute, [AdminPathEncoding.segment(urlPath)])
       let options = RequestInit(
         method: "POST",
         headers: [
@@ -359,7 +352,7 @@ internal enum IndexDeletePrompt {
         ],
         body: .text(AdminDeletePayload.encodeTargets(targets))
       )
-      window.fetch(stringJoin([listURL, "/delete"], separator: ""), options) { [self] response in
+      window.fetch(AdminPathEncoding.join(listURL, ["delete"]), options) { [self] response in
         if AdminFetchResponseCheck.isDeleteRowsSuccess(
           status: response.status,
           body: response.text,

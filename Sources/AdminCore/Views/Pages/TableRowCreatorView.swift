@@ -102,7 +102,7 @@
               class: "form-actions"
             )
           }
-          .action("\(config.baseURL)/\(AdminPathEncoding.segment(tableName))")
+          .action(AdminPathEncoding.join(config.baseURL, [AdminPathEncoding.segment(tableName)]))
           .method(.post)
           .class("table-editor-form")
         } else {

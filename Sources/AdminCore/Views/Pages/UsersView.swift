@@ -132,7 +132,7 @@ internal enum UsersBulkActionPrompt {
     ) {
       self.title = title
       self.subtitle = subtitle
-      self.baseURL = baseURL ?? Configuration.shared.route("users")
+      self.baseURL = AdminPathEncoding.normalizedBaseURL(baseURL ?? Configuration.shared.route("users"))
       self.showMFAColumn = showMFAColumn
       self.bulkActions = bulkActions
     }
@@ -188,7 +188,7 @@ internal enum UsersBulkActionPrompt {
         data: zip(users, resolvedIDs).map { u, validID in
           let detailURL: String? =
             if let validID, canBuildDetailURL {
-              "\(config.baseURL)/\(AdminPathEncoding.segment(validID))"
+              AdminPathEncoding.join(config.baseURL, [AdminPathEncoding.segment(validID)])
             } else {
               nil
             }
@@ -449,7 +449,7 @@ internal enum UsersBulkActionPrompt {
     init(root: DOM.Element, tableEl: DOM.Element) {
       self.root = root
       self.tableEl = tableEl
-      self.baseURL = root.getAttribute(data("base-url")) ?? ""
+      self.baseURL = AdminPathEncoding.normalizedBaseURL(root.getAttribute(data("base-url")) ?? "")
       self.dialog = root.querySelector(".users-action-dialog")
       self.errorContainer = root.querySelector(".users-error")
       self.errorText = root.querySelector(".users-error-text")
@@ -611,15 +611,9 @@ internal enum UsersBulkActionPrompt {
         window.location.reload()
         return
       }
-      let url = stringJoin(
-        [
-          baseURL,
-          "/",
-          AdminPathEncoding.segment(ids[index]),
-          "/",
-          AdminPathEncoding.segment(action),
-        ],
-        separator: ""
+      let url = AdminPathEncoding.join(
+        baseURL,
+        [AdminPathEncoding.segment(ids[index]), AdminPathEncoding.segment(action)]
       )
       let options = RequestInit(
         method: "POST",

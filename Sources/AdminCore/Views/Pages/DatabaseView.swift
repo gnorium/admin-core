@@ -24,7 +24,7 @@
     ) {
       self.title = title
       self.subtitle = subtitle
-      self.baseURL = baseURL ?? Configuration.shared.route("database")
+      self.baseURL = AdminPathEncoding.normalizedBaseURL(baseURL ?? Configuration.shared.route("database"))
     }
   }
 
@@ -85,7 +85,7 @@
                 "index": DOM.Text("\(index + 1)"),
                 "table": config.baseURL.isEmpty
                   ? DOM.Text(table.name)
-                  : LinkView(url: "\(config.baseURL)/\(AdminPathEncoding.segment(table.name))") { table.name }.build(),
+                  : LinkView(url: AdminPathEncoding.join(config.baseURL, [AdminPathEncoding.segment(table.name)])) { table.name }.build(),
                 "rows": span { formatNumberWithCommas(table.rowCount) }
                   .data("sort-value", "\(table.rowCount)")
                   .build(),

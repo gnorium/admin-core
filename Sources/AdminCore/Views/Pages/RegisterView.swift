@@ -6,8 +6,6 @@
   import WebComponents
   import WebTypes
 
-  private var baseRoute: String { Configuration.shared.baseRoute }
-
   /// Invite-token registration form for creating an admin account.
   public struct RegisterView: HTMLContent {
     let token: String
@@ -70,7 +68,7 @@
                 fullWidth: true)
             }
             .class("admin-register-form")
-            .action("\(baseRoute)/register/\(AdminPathEncoding.segment(token))")
+            .action(Configuration.shared.route("register/\(AdminPathEncoding.segment(token))"))
             .method(.post)
           }
           .class("register-body")

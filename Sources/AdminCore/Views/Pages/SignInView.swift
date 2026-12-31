@@ -6,8 +6,6 @@
   import WebComponents
   import WebTypes
 
-  private var baseRoute: String { Configuration.shared.baseRoute }
-
   /// Username/password sign-in form for the admin console.
   ///
   /// Compose with ``AdminCoreLayoutView`` for the full page chrome.
@@ -67,7 +65,7 @@
             }
             .class("admin-sign-in-back")
           }
-          .action("\(baseRoute)/sign-in")
+          .action(Configuration.shared.route("sign-in"))
           .method(.post)
           .class("admin-sign-in-form")
         }

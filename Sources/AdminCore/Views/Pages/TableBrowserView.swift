@@ -51,8 +51,8 @@ internal enum TableBrowserDeletePrompt {
       primaryKeyMasked: Bool = false
     ) {
       let defaultBase = Configuration.shared.route("database")
-      self.baseURL = baseURL ?? defaultBase
-      self.backURL = backURL ?? defaultBase
+      self.baseURL = AdminPathEncoding.normalizedBaseURL(baseURL ?? defaultBase)
+      self.backURL = AdminPathEncoding.normalizedBaseURL(backURL ?? defaultBase)
       self.backLabel = backLabel
       self.editable = editable
       self.primaryKey = primaryKey
@@ -379,7 +379,7 @@ internal enum TableBrowserDeletePrompt {
         }
         let detailURL: String? =
           if let rowID, canBuildDetailURL {
-            "\(config.baseURL)/\(encodedTable)/\(AdminPathEncoding.segment(rowID))"
+            AdminPathEncoding.join(config.baseURL, [encodedTable, AdminPathEncoding.segment(rowID)])
           } else {
             nil
           }
@@ -480,20 +480,21 @@ internal enum TableBrowserDeletePrompt {
                 .class("table-browser-delete-note")
             }
           }
-          .action("\(config.baseURL)/\(encodedTable)/delete")
+          .action(AdminPathEncoding.join(config.baseURL, [encodedTable, "delete"]))
           .method(.post)
           .class("table-browser-delete-form")
         }
 
         // Pagination
         if totalPages > 1 && canBuildDetailURL {
+          let tableBaseURL = AdminPathEncoding.join(config.baseURL, [encodedTable])
           PaginationView(
             currentPage: currentPage,
             totalPages: totalPages,
             previousUrl: currentPage > 1
-              ? "\(config.baseURL)/\(encodedTable)?page=\(currentPage - 1)" : nil,
+              ? "\(tableBaseURL)?page=\(currentPage - 1)" : nil,
             nextUrl: currentPage < totalPages
-              ? "\(config.baseURL)/\(encodedTable)?page=\(currentPage + 1)" : nil,
+              ? "\(tableBaseURL)?page=\(currentPage + 1)" : nil,
             class: "table-browser-pagination"
           )
         }
@@ -652,13 +653,15 @@ internal enum TableBrowserDeletePrompt {
       // Read routing config unconditionally from .table-browser-view so read-only
       // tables (editable: false) never fall back to empty baseURL/tableName.
       tableName = root.getAttribute(data("table")) ?? ""
-      baseURL = root.getAttribute(data("base-url")) ?? ""
+      baseURL = AdminPathEncoding.normalizedBaseURL(root.getAttribute(data("base-url")) ?? "")
       primaryKeyMasked = stringEquals(root.getAttribute(data("primary-key-masked")) ?? "", "true")
       if stringIsEmpty(tableName) || stringIsEmpty(baseURL),
         let toolbar = root.querySelector(".table-action-toolbar")
       {
         if stringIsEmpty(tableName) { tableName = toolbar.getAttribute(data("table")) ?? "" }
-        if stringIsEmpty(baseURL) { baseURL = toolbar.getAttribute(data("base-url")) ?? "" }
+        if stringIsEmpty(baseURL) {
+          baseURL = AdminPathEncoding.normalizedBaseURL(toolbar.getAttribute(data("base-url")) ?? "")
+        }
       }
 
       selectionCountEl = root.querySelector(".selection-count")
@@ -682,16 +685,9 @@ internal enum TableBrowserDeletePrompt {
           else {
             return
           }
-          window.location.href = stringJoin(
-            [
-              self.baseURL,
-              "/",
-              AdminPathEncoding.segment(self.tableName),
-              "/",
-              AdminPathEncoding.segment(rowID),
-              "/edit",
-            ],
-            separator: ""
+          window.location.href = AdminPathEncoding.join(
+            self.baseURL,
+            [AdminPathEncoding.segment(self.tableName), AdminPathEncoding.segment(rowID), "edit"]
           )
         }
       }

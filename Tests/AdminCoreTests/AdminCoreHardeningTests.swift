@@ -634,4 +634,220 @@ final class AdminCoreHardeningTests: XCTestCase {
     )
     XCTAssertTrue(creatorNoTable.filter { $0.tag == "form" }.isEmpty)
   }
+
+  // MARK: - Root mount ("/") and trailing-slash base URL normalization
+
+  private struct SelectFieldAdmin: ModelAdmin {
+    let modelName = "Article"
+    let modelNamePlural = "Articles"
+    let urlPath = "articles"
+    let listFields = ["id", "status"]
+    var editFields: [FieldConfig] {
+      [
+        FieldConfig(name: "id", label: "ID", fieldType: .text, readOnly: true),
+        .select("status", label: "Status", options: [("draft", "Draft"), ("live", "Live")], required: true),
+      ]
+    }
+  }
+
+  private func assertNoProtocolRelativeURLs(
+    in root: DOM.Node,
+    context: String,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    for el in elements(in: root) {
+      for attr in ["action", "href", "data-url", "data-base-url", "data-base-route"] {
+        if let value = attribute(attr, in: el) {
+          XCTAssertFalse(
+            value.hasPrefix("//"),
+            "\(context) emitted protocol-relative \(attr)=\(value)",
+            file: file,
+            line: line
+          )
+          XCTAssertFalse(
+            value.contains("//"),
+            "\(context) emitted duplicate slash in \(attr)=\(value)",
+            file: file,
+            line: line
+          )
+        }
+      }
+    }
+  }
+
+  func testAllAdminViewsAvoidProtocolRelativeURLsOnRootAndTrailingSlashBases() throws {
+    for mount in ["/", "/ops/"] {
+      let prefix = mount == "/" ? "" : "/ops"
+      Configuration.shared = Configuration(baseRoute: mount)
+
+      let signInRoot = SignInView().build()
+      assertNoProtocolRelativeURLs(in: signInRoot, context: "SignInView(\(mount))")
+      let signInForm = try XCTUnwrap(elements(in: signInRoot).first { $0.tag == "form" })
+      XCTAssertEqual(attribute("action", in: signInForm), "\(prefix)/sign-in")
+
+      let registerRoot = RegisterView(token: "invite-1").build()
+      assertNoProtocolRelativeURLs(in: registerRoot, context: "RegisterView(\(mount))")
+      let registerForm = try XCTUnwrap(elements(in: registerRoot).first { $0.tag == "form" })
+      XCTAssertEqual(attribute("action", in: registerForm), "\(prefix)/register/invite-1")
+
+      let indexRoot = IndexView(
+        admin: AnyModelAdmin(SelectFieldAdmin()),
+        rows: [ListRow(id: "42", values: ["id": "42", "status": "draft"])]
+      ).build()
+      assertNoProtocolRelativeURLs(in: indexRoot, context: "IndexView(\(mount))")
+      let addLink = try XCTUnwrap(elements(in: indexRoot).first { $0.tag == "a" && attribute("href", in: $0)?.hasSuffix("/new") == true })
+      XCTAssertEqual(attribute("href", in: addLink), "\(prefix)/articles/new")
+      let indexActions = try XCTUnwrap(elements(in: indexRoot).first { hasClass("index-actions", in: $0) })
+      XCTAssertEqual(attribute("data-base-route", in: indexActions), mount == "/" ? "/" : "/ops")
+    }
+
+    // Explicit "/" and trailing-slash baseURLs on DatabaseView, TableBrowserView,
+    // TableRowCreatorView, TableRowDetailsView, TableRowEditorView, and UsersView.
+    for explicitBase in ["/", "/database/"] {
+      let prefix = explicitBase == "/" ? "" : "/database"
+
+      let dbConfig = DatabaseViewConfig(baseURL: explicitBase)
+      XCTAssertEqual(dbConfig.baseURL, explicitBase == "/" ? "/" : "/database")
+      let dbRoot = DatabaseView(
+        tables: [TableDisplayInfo(name: "articles", rowCount: 3)],
+        config: dbConfig
+      ).build()
+      assertNoProtocolRelativeURLs(in: dbRoot, context: "DatabaseView(\(explicitBase))")
+      let dbLink = try XCTUnwrap(elements(in: dbRoot).first { $0.tag == "a" })
+      XCTAssertEqual(attribute("href", in: dbLink), "\(prefix)/articles")
+
+      let browserConfig = TableBrowserConfig(baseURL: explicitBase, backURL: explicitBase, editable: true)
+      XCTAssertEqual(browserConfig.baseURL, explicitBase == "/" ? "/" : "/database")
+      XCTAssertEqual(browserConfig.backURL, explicitBase == "/" ? "/" : "/database")
+
+      let browserRoot = TableBrowserView(
+        tableName: "articles",
+        columns: ["id", "title"],
+        rows: [TableRowData(cells: ["id": "42", "title": "Hello"])],
+        totalCount: 50,
+        currentPage: 2,
+        totalPages: 3,
+        config: browserConfig
+      ).build()
+      assertNoProtocolRelativeURLs(in: browserRoot, context: "TableBrowserView(\(explicitBase))")
+      let browserEls = elements(in: browserRoot)
+      let rowLink = try XCTUnwrap(browserEls.first { $0.tag == "a" && attribute("href", in: $0) == "\(prefix)/articles/42" })
+      XCTAssertEqual(attribute("href", in: rowLink), "\(prefix)/articles/42")
+      let deleteForm = try XCTUnwrap(browserEls.first { $0.tag == "form" && hasClass("table-browser-delete-form", in: $0) })
+      XCTAssertEqual(attribute("action", in: deleteForm), "\(prefix)/articles/delete")
+      let paginationLinks = browserEls.filter { $0.tag == "a" }.compactMap { attribute("href", in: $0) }
+      XCTAssertTrue(paginationLinks.contains("\(prefix)/articles?page=1"))
+      XCTAssertTrue(paginationLinks.contains("\(prefix)/articles?page=3"))
+
+      let creatorRoot = TableRowCreatorView(
+        tableName: "articles",
+        data: FormData(),
+        columns: ["title"],
+        config: browserConfig
+      ).build()
+      assertNoProtocolRelativeURLs(in: creatorRoot, context: "TableRowCreatorView(\(explicitBase))")
+      let creatorForm = try XCTUnwrap(elements(in: creatorRoot).first { $0.tag == "form" })
+      XCTAssertEqual(attribute("action", in: creatorForm), "\(prefix)/articles")
+
+      let detailsRoot = TableRowDetailsView(
+        tableName: "articles",
+        columns: ["id", "title"],
+        rowData: ["id": "42", "title": "Hello"],
+        rowID: "42",
+        config: browserConfig
+      ).build()
+      assertNoProtocolRelativeURLs(in: detailsRoot, context: "TableRowDetailsView(\(explicitBase))")
+      let editLink = try XCTUnwrap(elements(in: detailsRoot).first { $0.tag == "a" })
+      XCTAssertEqual(attribute("href", in: editLink), "\(prefix)/articles/42/edit")
+
+      let editorRoot = TableRowEditorView(
+        tableName: "articles",
+        columns: ["id", "title"],
+        rowData: ["id": "42", "title": "Hello"],
+        rowID: "42",
+        config: browserConfig
+      ).build()
+      assertNoProtocolRelativeURLs(in: editorRoot, context: "TableRowEditorView(\(explicitBase))")
+      let editorForm = try XCTUnwrap(elements(in: editorRoot).first { $0.tag == "form" })
+      XCTAssertEqual(attribute("action", in: editorForm), "\(prefix)/articles/42")
+    }
+
+    for usersBase in ["/", "/users/"] {
+      let prefix = usersBase == "/" ? "" : "/users"
+      let usersConfig = UsersViewConfig(baseURL: usersBase)
+      XCTAssertEqual(usersConfig.baseURL, usersBase == "/" ? "/" : "/users")
+      let usersRoot = UsersView(
+        users: [UserRow(id: "u-1", username: "alice")],
+        config: usersConfig,
+        currentPage: 2,
+        totalPages: 3
+      ).build()
+      assertNoProtocolRelativeURLs(in: usersRoot, context: "UsersView(\(usersBase))")
+      let usersEls = elements(in: usersRoot)
+      let userLinks = usersEls.filter { $0.tag == "a" }.compactMap { attribute("href", in: $0) }
+      XCTAssertTrue(userLinks.contains("\(prefix)/u-1"))
+      let expectedPageBase = usersBase == "/" ? "/" : "/users"
+      XCTAssertTrue(userLinks.contains("\(expectedPageBase)?page=1"))
+      XCTAssertTrue(userLinks.contains("\(expectedPageBase)?page=3"))
+    }
+  }
+
+  // MARK: - CRLF multiline values in TableRowEditorView.usesTextArea
+
+  func testTableRowEditorUsesTextAreaForCRLFAndRendersTextAreaForMultilineRows() throws {
+    XCTAssertTrue(TableRowEditorView.usesTextArea(column: "note", value: "line1\r\nline2"))
+    XCTAssertTrue(TableRowEditorView.usesTextArea(column: "note", value: "line1\nline2"))
+    XCTAssertTrue(TableRowEditorView.usesTextArea(column: "note", value: "line1\rline2"))
+    XCTAssertTrue(TableRowEditorView.usesTextArea(column: "note", value: "line1\n\u{0301}line2"))
+    XCTAssertFalse(TableRowEditorView.usesTextArea(column: "note", value: "single line"))
+
+    let editorRoot = TableRowEditorView(
+      tableName: "notes",
+      columns: ["id", "body"],
+      rowData: ["id": "1", "body": "first line\r\nsecond line"],
+      rowID: "1"
+    ).build()
+    let all = elements(in: editorRoot)
+    let bodyKey = AdminRowEditForm.columnKey("body")
+    let textarea = try XCTUnwrap(all.first { $0.tag == "textarea" && attribute("name", in: $0) == bodyKey })
+    XCTAssertEqual(text(in: textarea), "first line\r\nsecond line")
+    XCTAssertNil(all.first { $0.tag == "input" && attribute("name", in: $0) == bodyKey })
+  }
+
+  // MARK: - TableRowEditorView select-change dirty tracking structure and client binding
+
+  func testTableRowEditorRendersSelectViewTrackingStructureAndBindsSelectChangeDirectly() throws {
+    let editorRoot = TableRowEditorView(
+      tableName: "articles",
+      data: FormData(id: "42", values: ["id": "42", "status": "draft"]),
+      admin: AnyModelAdmin(SelectFieldAdmin())
+    ).build()
+    let all = elements(in: editorRoot)
+    let form = try XCTUnwrap(all.first { $0.tag == "form" && hasClass("table-editor-form", in: $0) })
+    let formEls = elements(in: form)
+
+    XCTAssertNotNil(
+      formEls.first { $0.tag == "input" && hasClass("table-editor-changed-fields", in: $0) }
+    )
+    let statusBlock = try XCTUnwrap(
+      formEls.first { hasClass("table-editor-field-block", in: $0) && attribute("data-column-seg", in: $0) == "status" }
+    )
+    let selectView = try XCTUnwrap(elements(in: statusBlock).first { hasClass("select-view", in: $0) })
+    let hiddenInput = try XCTUnwrap(
+      elements(in: selectView).first { $0.tag == "input" && hasClass("select-hidden-input", in: $0) }
+    )
+    XCTAssertEqual(attribute("name", in: hiddenInput), AdminRowEditForm.columnKey("status"))
+    XCTAssertEqual(attribute("value", in: hiddenInput), "draft")
+
+    // Verify client hydration binds "select-change" directly on each `.select-view` inside the form.
+    let editorSourceURL = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent()  // AdminCoreTests
+      .deletingLastPathComponent()  // Tests
+      .deletingLastPathComponent()  // admin-core
+      .appendingPathComponent("Sources/AdminCore/Views/Pages/TableRowEditorView.swift")
+    let editorSource = try String(contentsOf: editorSourceURL, encoding: .utf8)
+    XCTAssertTrue(editorSource.contains(#"form.querySelectorAll(".select-view")"#))
+    XCTAssertTrue(editorSource.contains(#"selectView.addEventListener("select-change")"#))
+  }
 }

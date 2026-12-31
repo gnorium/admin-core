@@ -160,6 +160,79 @@ public enum AdminPathEncoding {
     }
   }
 
+  /// Normalizes an admin base URL by trimming ASCII whitespace and stripping
+  /// redundant trailing `/` (`0x2F`) bytes while preserving a single `"/"` root
+  /// mount and returning `""` when blank.
+  ///
+  /// Safe for Embedded Swift WASI (raw UTF-8 bytes only).
+  public static func normalizedBaseURL(_ raw: String) -> String {
+    let bytes = Array(raw.utf8)
+    var start = 0
+    var end = bytes.count
+    while start < end && isASCIIWhitespaceByte(bytes[start]) {
+      start += 1
+    }
+    while end > start && isASCIIWhitespaceByte(bytes[end - 1]) {
+      end -= 1
+    }
+    guard start < end else { return "" }
+    var trimmedEnd = end
+    while trimmedEnd > start + 1 && bytes[trimmedEnd - 1] == 0x2F {
+      trimmedEnd -= 1
+    }
+    if start == 0 && trimmedEnd == bytes.count {
+      return raw
+    }
+    return String(decoding: bytes[start..<trimmedEnd], as: UTF8.self)
+  }
+
+  /// Joins a base URL and pre-encoded path segments with single `/` separators,
+  /// stripping trailing `/` (`0x2F`) bytes from `base` so a `"/"` root mount or
+  /// trailing-slash base never emits protocol-relative `"//..."` URLs.
+  ///
+  /// Returns `""` when `base` is empty after trimming ASCII whitespace.
+  /// Safe for Embedded Swift WASI (raw UTF-8 bytes and `EmbeddedSwiftUtilities`).
+  public static func join(_ base: String, _ segments: [String]) -> String {
+    let normalized = normalizedBaseURL(base)
+    guard !stringIsEmpty(normalized) else { return "" }
+    let baseBytes = Array(normalized.utf8)
+    var baseEnd = baseBytes.count
+    while baseEnd > 0 && baseBytes[baseEnd - 1] == 0x2F {
+      baseEnd -= 1
+    }
+    let prefix =
+      baseEnd == baseBytes.count
+      ? normalized
+      : String(decoding: baseBytes[0..<baseEnd], as: UTF8.self)
+
+    var parts: [String] = [prefix]
+    parts.reserveCapacity(1 + segments.count * 2)
+    var appendedSegment = false
+    for segment in segments {
+      let segBytes = Array(segment.utf8)
+      var segStart = 0
+      while segStart < segBytes.count && segBytes[segStart] == 0x2F {
+        segStart += 1
+      }
+      guard segStart < segBytes.count else { continue }
+      let cleanSegment =
+        segStart == 0
+        ? segment
+        : String(decoding: segBytes[segStart..<segBytes.count], as: UTF8.self)
+      parts.append("/")
+      parts.append(cleanSegment)
+      appendedSegment = true
+    }
+    if !appendedSegment {
+      return normalized
+    }
+    return stringJoin(parts, separator: "")
+  }
+
+  private static func isASCIIWhitespaceByte(_ byte: UInt8) -> Bool {
+    byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D
+  }
+
   private static func uppercaseHex(_ nibble: UInt8) -> UInt8 {
     nibble < 10 ? (0x30 &+ nibble) : (0x41 &+ (nibble &- 10))
   }

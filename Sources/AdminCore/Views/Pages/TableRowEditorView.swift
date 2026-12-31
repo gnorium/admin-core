@@ -223,7 +223,7 @@ internal enum TableRowEditorSnapshot {
               class: "form-actions"
             )
           }
-          .action("\(config.baseURL)/\(AdminPathEncoding.segment(tableName))/\(AdminPathEncoding.segment(rowID))")
+          .action(AdminPathEncoding.join(config.baseURL, [AdminPathEncoding.segment(tableName), AdminPathEncoding.segment(rowID)]))
           .method(.post)
           .class("table-editor-form")
         } else {
@@ -311,8 +311,8 @@ internal enum TableRowEditorSnapshot {
     /// silently strips), look like JSON, or belong to long-text columns.
     internal static func usesTextArea(column name: String, value: String) -> Bool {
       value.count > 100
-        || value.contains("\n")
-        || value.contains("\r")
+        || value.utf8.contains(0x0A)
+        || value.utf8.contains(0x0D)
         || name == "content"
         || name == "description"
         || value.hasPrefix("[")
@@ -417,6 +417,11 @@ internal enum TableRowEditorSnapshot {
         }
         _ = form.addEventListener("select-change") { [self] _ in
           self.updateChanged()
+        }
+        for selectView in form.querySelectorAll(".select-view") {
+          _ = selectView.addEventListener("select-change") { [self] _ in
+            self.updateChanged()
+          }
         }
         _ = form.addEventListener(.submit) { [self] _ in
           AdminFieldHydration.syncCheckboxHiddenInputs(in: self.form)
