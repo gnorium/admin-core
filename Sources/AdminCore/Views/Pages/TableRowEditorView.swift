@@ -423,8 +423,9 @@ internal enum TableRowEditorSnapshot {
             self.updateChanged()
           }
         }
-        _ = form.addEventListener(.submit) { [self] _ in
+        _ = form.addEventListener(.submit) { [self] (event: Event) in
           AdminFieldHydration.syncCheckboxHiddenInputs(in: self.form)
+          _ = AdminFieldHydration.commitAndValidateTagFields(in: self.form, event: event)
           self.updateChanged()
         }
       }

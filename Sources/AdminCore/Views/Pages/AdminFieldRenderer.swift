@@ -807,6 +807,46 @@ public enum AdminSlugGenerator {
   }
 #endif
 
+/// Pure draft-commit and required-validation logic shared by tag input actions
+/// (`Enter`, `+ Tag`) and synchronous form submission across create and edit forms.
+internal enum AdminTagFieldDraftLogic {
+  internal struct CommitOutcome {
+    /// Nonempty trimmed tag to append as a committed chip, or `nil` when blank.
+    internal let committedTag: String?
+    /// Resulting committed tag count after applying the draft.
+    internal let committedCount: Int
+    /// Whether the draft input must retain the HTML `required` attribute.
+    internal let requiresInput: Bool
+    /// Whether the tag field satisfies its required constraint for submission.
+    internal let isValidForSubmission: Bool
+    /// Whether the draft text input should be cleared.
+    internal let shouldClearDraft: Bool
+  }
+
+  internal static func evaluateCommit(
+    draft: String,
+    existingCommittedCount: Int,
+    fieldName: String,
+    isRequired: Bool,
+    clearWhitespaceDraft: Bool
+  ) -> CommitOutcome {
+    let trimmed = stringTrim(draft)
+    let canCommit = !stringIsEmpty(trimmed) && !stringIsEmpty(fieldName)
+    let committedTag: String? = canCommit ? trimmed : nil
+    let count = existingCommittedCount + (canCommit ? 1 : 0)
+    let requiresInput = isRequired && count == 0
+    let isValid = !isRequired || count > 0
+    let shouldClearDraft = canCommit || (clearWhitespaceDraft && !stringIsEmpty(draft))
+    return CommitOutcome(
+      committedTag: committedTag,
+      committedCount: count,
+      requiresInput: requiresInput,
+      isValidForSubmission: isValid,
+      shouldClearDraft: shouldClearDraft
+    )
+  }
+}
+
 #if CLIENT
   import DOMBuilder
   import HTMLBuilder
@@ -893,6 +933,164 @@ public enum AdminSlugGenerator {
       }
     }
 
+    private static func syncTagFieldRequired(in field: DOM.Element) {
+      let isRequired = stringEquals(field.getAttribute(data("required")) ?? "", "true")
+      guard isRequired,
+        let listEl = field.querySelector(".admin-tags-list"),
+        let inputEl = field.querySelector(".admin-tags-input") as? HTML.HTMLInputElement
+      else { return }
+      let count = listEl.querySelectorAll(".admin-tag-chip").count
+      if count == 0 {
+        _ = inputEl.setAttribute("required", "required")
+      } else {
+        inputEl.removeAttribute("required")
+      }
+    }
+
+    private static func tagFieldErrorID(for inputEl: HTML.HTMLInputElement) -> String {
+      let inputID = inputEl.getAttribute("id") ?? "tags"
+      return stringJoin([inputID, "-required-error"], separator: "")
+    }
+
+    private static func clearTagFieldError(in field: DOM.Element, inputEl: HTML.HTMLInputElement) {
+      let errorID = tagFieldErrorID(for: inputEl)
+      inputEl.removeAttribute("aria-invalid")
+      field.removeAttribute("data-status")
+      if let existing = field.querySelector(".admin-tags-error") {
+        existing.remove()
+      }
+      if let describedBy = inputEl.getAttribute("aria-describedby") {
+        let parts = stringSplit(describedBy, separator: " ").filter {
+          !stringIsEmpty($0) && !stringEquals($0, errorID)
+        }
+        if parts.isEmpty {
+          inputEl.removeAttribute("aria-describedby")
+        } else {
+          _ = inputEl.setAttribute("aria-describedby", stringJoin(parts, separator: " "))
+        }
+      }
+    }
+
+    private static func showTagFieldError(in field: DOM.Element, inputEl: HTML.HTMLInputElement) {
+      let errorID = tagFieldErrorID(for: inputEl)
+      _ = inputEl.setAttribute("aria-invalid", "true")
+      _ = field.setAttribute("data-status", "error")
+      if field.querySelector(".admin-tags-error") == nil {
+        let errorEl = document.createElement("p")
+        _ = errorEl.setAttribute("id", errorID)
+        _ = errorEl.setAttribute("class", "admin-tags-error")
+        _ = errorEl.setAttribute("role", "alert")
+        errorEl.textContent = "Add at least one tag."
+        field.appendChild(errorEl)
+      }
+      let existing = inputEl.getAttribute("aria-describedby") ?? ""
+      let parts = stringSplit(existing, separator: " ").filter { !stringIsEmpty($0) }
+      if !parts.contains(where: { stringEquals($0, errorID) }) {
+        var updated = parts
+        updated.append(errorID)
+        _ = inputEl.setAttribute("aria-describedby", stringJoin(updated, separator: " "))
+      }
+    }
+
+    /// Commits a nonempty trimmed tag draft into a hidden-input chip synchronously.
+    /// Shared by Enter, `+ Tag`, and form submission so all three paths behave identically.
+    @discardableResult
+    internal static func commitTagDraft(
+      in field: DOM.Element,
+      clearWhitespaceDraft: Bool,
+      dispatchChange: Bool = true
+    ) -> AdminTagFieldDraftLogic.CommitOutcome? {
+      guard !stringEquals(field.getAttribute(data("readonly")) ?? "", "true") else { return nil }
+      let fieldName = field.getAttribute(data("field-name")) ?? ""
+      let isRequired = stringEquals(field.getAttribute(data("required")) ?? "", "true")
+      guard let listEl = field.querySelector(".admin-tags-list"),
+        let inputEl = field.querySelector(".admin-tags-input") as? HTML.HTMLInputElement,
+        !inputEl.hasAttribute("disabled")
+      else { return nil }
+
+      let outcome = AdminTagFieldDraftLogic.evaluateCommit(
+        draft: inputEl.value,
+        existingCommittedCount: listEl.querySelectorAll(".admin-tag-chip").count,
+        fieldName: fieldName,
+        isRequired: isRequired,
+        clearWhitespaceDraft: clearWhitespaceDraft
+      )
+
+      if let tag = outcome.committedTag {
+        let chip = document.createElement("div")
+        _ = chip.setAttribute("class", "admin-tag-chip")
+
+        let labelSpan = document.createElement("span")
+        _ = labelSpan.setAttribute("class", "admin-tag-label")
+        labelSpan.textContent = tag
+        chip.appendChild(labelSpan)
+
+        let hiddenInput = document.createElement("input")
+        _ = hiddenInput.setAttribute("type", "hidden")
+        _ = hiddenInput.setAttribute("name", fieldName)
+        _ = hiddenInput.setAttribute("value", tag)
+        chip.appendChild(hiddenInput)
+
+        let removeBtn = document.createElement("button")
+        _ = removeBtn.setAttribute("type", "button")
+        _ = removeBtn.setAttribute("class", "admin-tag-remove")
+        _ = removeBtn.setAttribute("aria-label", stringJoin(["Remove ", tag], separator: ""))
+        removeBtn.textContent = "−"
+        _ = removeBtn.addEventListener(.click) { _ in
+          chip.remove()
+          AdminFieldHydration.syncTagFieldRequired(in: field)
+          field.dispatchEvent(CustomEvent(type: "change", detail: fieldName, bubbles: true))
+        }
+        chip.appendChild(removeBtn)
+
+        listEl.appendChild(chip)
+        AdminFieldHydration.clearTagFieldError(in: field, inputEl: inputEl)
+      }
+
+      if outcome.shouldClearDraft {
+        inputEl.value = ""
+      }
+
+      if isRequired {
+        if outcome.requiresInput {
+          _ = inputEl.setAttribute("required", "required")
+        } else {
+          inputEl.removeAttribute("required")
+        }
+      }
+
+      if let _ = outcome.committedTag, dispatchChange {
+        field.dispatchEvent(CustomEvent(type: "change", detail: fieldName, bubbles: true))
+      }
+
+      return outcome
+    }
+
+    /// Synchronously commits every nonempty trimmed tag draft within `scope` before
+    /// submission snapshots are computed, and prevents submission when any required
+    /// tag field still has no committed tags (e.g., whitespace-only draft).
+    @discardableResult
+    internal static func commitAndValidateTagFields(in scope: DOM.Element, event: Event) -> Bool {
+      var allValid = true
+      for field in scope.querySelectorAll(".admin-tags-field") {
+        guard let outcome = commitTagDraft(in: field, clearWhitespaceDraft: true, dispatchChange: false),
+          let inputEl = field.querySelector(".admin-tags-input") as? HTML.HTMLInputElement
+        else { continue }
+        if !outcome.isValidForSubmission {
+          allValid = false
+          let shouldFocus = !event.defaultPrevented
+          event.preventDefault()
+          showTagFieldError(in: field, inputEl: inputEl)
+          if shouldFocus {
+            inputEl.focus()
+          }
+        } else {
+          clearTagFieldError(in: field, inputEl: inputEl)
+        }
+      }
+      return allValid
+    }
+
     private func hydrateTagFields() {
       for field in document.querySelectorAll(".admin-tags-field") {
         guard !stringEquals(field.getAttribute(data("tags-hydrated")) ?? "", "true"),
@@ -901,74 +1099,42 @@ public enum AdminSlugGenerator {
         field.setAttribute(data("tags-hydrated"), "true")
 
         let fieldName = field.getAttribute(data("field-name")) ?? ""
-        let isRequired = stringEquals(field.getAttribute(data("required")) ?? "", "true")
         guard let listEl = field.querySelector(".admin-tags-list"),
           let inputEl = field.querySelector(".admin-tags-input") as? HTML.HTMLInputElement,
           let addBtn = field.querySelector(".admin-tag-add")
         else { continue }
 
-        let syncRequired: @Sendable () -> Void = {
-          guard isRequired else { return }
-          let count = listEl.querySelectorAll(".admin-tag-chip").count
-          if count == 0 {
-            _ = inputEl.setAttribute("required", "required")
-          } else {
-            inputEl.removeAttribute("required")
-          }
-        }
-
         for existingBtn in listEl.querySelectorAll(".admin-tag-remove") {
           _ = existingBtn.addEventListener(.click) { _ in
             if let chip = existingBtn.closest(".admin-tag-chip") {
               chip.remove()
-              syncRequired()
+              AdminFieldHydration.syncTagFieldRequired(in: field)
               field.dispatchEvent(CustomEvent(type: "change", detail: fieldName, bubbles: true))
             }
           }
         }
 
-        let appendTag: @Sendable () -> Void = {
-          let tag = stringTrim(inputEl.value)
-          guard !stringIsEmpty(tag), !stringIsEmpty(fieldName) else { return }
-          let chip = document.createElement("div")
-          _ = chip.setAttribute("class", "admin-tag-chip")
-
-          let labelSpan = document.createElement("span")
-          _ = labelSpan.setAttribute("class", "admin-tag-label")
-          labelSpan.textContent = tag
-          chip.appendChild(labelSpan)
-
-          let hiddenInput = document.createElement("input")
-          _ = hiddenInput.setAttribute("type", "hidden")
-          _ = hiddenInput.setAttribute("name", fieldName)
-          _ = hiddenInput.setAttribute("value", tag)
-          chip.appendChild(hiddenInput)
-
-          let removeBtn = document.createElement("button")
-          _ = removeBtn.setAttribute("type", "button")
-          _ = removeBtn.setAttribute("class", "admin-tag-remove")
-          _ = removeBtn.setAttribute("aria-label", stringJoin(["Remove ", tag], separator: ""))
-          removeBtn.textContent = "−"
-          _ = removeBtn.addEventListener(.click) { _ in
-            chip.remove()
-            syncRequired()
-            field.dispatchEvent(CustomEvent(type: "change", detail: fieldName, bubbles: true))
-          }
-          chip.appendChild(removeBtn)
-
-          listEl.appendChild(chip)
-          inputEl.value = ""
-          syncRequired()
-          field.dispatchEvent(CustomEvent(type: "change", detail: fieldName, bubbles: true))
-        }
-
         _ = addBtn.addEventListener(.click) { _ in
-          appendTag()
+          _ = AdminFieldHydration.commitTagDraft(in: field, clearWhitespaceDraft: true)
         }
         _ = inputEl.addEventListener(.keydown) { (event: Event) in
           if stringEquals(event.key, "Enter") {
             event.preventDefault()
-            appendTag()
+            _ = AdminFieldHydration.commitTagDraft(in: field, clearWhitespaceDraft: true)
+          }
+        }
+        _ = inputEl.addEventListener(.input) { _ in
+          if !stringIsEmpty(stringTrim(inputEl.value)) {
+            AdminFieldHydration.clearTagFieldError(in: field, inputEl: inputEl)
+          }
+        }
+
+        if let form = field.closest("form"),
+          !stringEquals(form.getAttribute(data("tags-submit-bound")) ?? "", "true")
+        {
+          form.setAttribute(data("tags-submit-bound"), "true")
+          _ = form.addEventListener(.submit) { (event: Event) in
+            _ = AdminFieldHydration.commitAndValidateTagFields(in: form, event: event)
           }
         }
       }
@@ -1006,11 +1172,11 @@ public enum AdminSlugGenerator {
         if sourceEl == nil {
           sourceEl = document.getElementById(sourceID)
         }
-        guard let sourceInput = sourceEl as? HTML.HTMLInputElement else { continue }
+        guard let resolvedSource = sourceEl else { continue }
 
-        _ = sourceInput.addEventListener(.input) { _ in
+        _ = resolvedSource.addEventListener(.input) { _ in
           guard !stringEquals(slugInput.getAttribute(data("slug-manual")) ?? "", "true") else { return }
-          slugInput.value = AdminSlugGenerator.slugify(sourceInput.value)
+          slugInput.value = AdminSlugGenerator.slugify(resolvedSource.inputValue)
         }
       }
     }
