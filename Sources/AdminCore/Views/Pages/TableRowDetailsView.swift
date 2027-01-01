@@ -4,42 +4,81 @@ import EmbeddedSwiftUtilities
 /// auth/MFA redirect followed to an HTML sign-in page (HTTP 200) is never
 /// treated as a successful write.
 internal enum AdminFetchResponseCheck {
+  internal struct ModerationOutcome: Equatable, Sendable {
+    let userID: String?
+    let status: String?
+    let role: String?
+
+    static func == (lhs: ModerationOutcome, rhs: ModerationOutcome) -> Bool {
+      stringEquals(lhs.userID, rhs.userID)
+        && stringEquals(lhs.status, rhs.status)
+        && stringEquals(lhs.role, rhs.role)
+    }
+  }
+
+  static func parseModerationSuccess(
+    status: Int,
+    body: String,
+    contentType: String?,
+    redirected: Bool
+  ) -> ModerationOutcome? {
+    guard !redirected else { return nil }
+    if status == 204 {
+      return ModerationOutcome(userID: nil, status: nil, role: nil)
+    }
+    guard status == 200, isJSONContentType(contentType) else { return nil }
+    guard case .success(let members) = parseJSONObjectMembers(body) else { return nil }
+
+    var parsedUserID: String?
+    var parsedStatus: String?
+    var parsedRole: String?
+    var hasSucceeded = false
+
+    for (key, rawValue) in members {
+      if stringEquals(key, "userID") {
+        if case .some = parsedUserID { return nil }
+        guard let decoded = jsonStringLiteral(rawValue), !stringIsEmpty(decoded) else {
+          return nil
+        }
+        parsedUserID = decoded
+      } else if stringEquals(key, "status") {
+        if case .some = parsedStatus { return nil }
+        guard let decoded = jsonStringLiteral(rawValue), !stringIsEmpty(decoded) else {
+          return nil
+        }
+        parsedStatus = decoded
+      } else if stringEquals(key, "succeeded") {
+        if hasSucceeded { return nil }
+        guard stringEquals(rawValue, "true") else { return nil }
+        hasSucceeded = true
+      } else if stringEquals(key, "role") {
+        if let decoded = jsonStringLiteral(rawValue), !stringIsEmpty(decoded) {
+          parsedRole = decoded
+        }
+      }
+    }
+
+    guard let userID = parsedUserID, let statusValue = parsedStatus, hasSucceeded else {
+      return nil
+    }
+    return ModerationOutcome(userID: userID, status: statusValue, role: parsedRole)
+  }
+
   static func isModerationSuccess(
     status: Int,
     body: String,
     contentType: String?,
     redirected: Bool
   ) -> Bool {
-    guard !redirected else { return false }
-    if status == 204 { return true }
-    guard status == 200, isJSONContentType(contentType) else { return false }
-    guard case .success(let members) = parseJSONObjectMembers(body) else { return false }
-
-    var hasUserID = false
-    var hasStatus = false
-    var hasSucceeded = false
-
-    for (key, rawValue) in members {
-      if stringEquals(key, "userID") {
-        if hasUserID { return false }
-        guard let decoded = jsonStringLiteral(rawValue), !stringIsEmpty(decoded) else {
-          return false
-        }
-        hasUserID = true
-      } else if stringEquals(key, "status") {
-        if hasStatus { return false }
-        guard let decoded = jsonStringLiteral(rawValue), !stringIsEmpty(decoded) else {
-          return false
-        }
-        hasStatus = true
-      } else if stringEquals(key, "succeeded") {
-        if hasSucceeded { return false }
-        guard stringEquals(rawValue, "true") else { return false }
-        hasSucceeded = true
-      }
+    if case .some = parseModerationSuccess(
+      status: status,
+      body: body,
+      contentType: contentType,
+      redirected: redirected
+    ) {
+      return true
     }
-
-    return hasUserID && hasStatus && hasSucceeded
+    return false
   }
 
   static func isJSONContentType(_ contentType: String?) -> Bool {
@@ -200,8 +239,8 @@ internal enum AdminFetchErrorMessage {
     guard completedCount > 0 else { return base }
     let suffix =
       completedCount == 1
-      ? " 1 earlier user succeeded; reload to refresh statuses."
-      : stringJoin([" ", intToString(completedCount), " earlier users succeeded; reload to refresh statuses."], separator: "")
+      ? " 1 earlier user succeeded and was deselected."
+      : stringJoin([" ", intToString(completedCount), " earlier users succeeded and were deselected."], separator: "")
     return stringJoin([base, suffix], separator: "")
   }
 }

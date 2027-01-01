@@ -27,6 +27,80 @@ internal enum UsersBulkActionPrompt {
   }
 }
 
+/// Pure WASM-safe partial-completion tracker for sequential bulk user moderation
+/// shared by `UsersHydration` and host unit tests.
+internal struct UsersBulkModerationProgress: Sendable {
+  let targetIDs: [String]
+  private(set) var succeededIDs: [String] = []
+  private(set) var nextIndex: Int = 0
+
+  init(targetIDs: [String]) {
+    var deduplicated: [String] = []
+    deduplicated.reserveCapacity(targetIDs.count)
+    for id in targetIDs {
+      if !deduplicated.contains(where: { stringEquals($0, id) }) {
+        deduplicated.append(id)
+      }
+    }
+    self.targetIDs = deduplicated
+  }
+
+  var currentTargetID: String? {
+    guard nextIndex < targetIDs.count else { return nil }
+    return targetIDs[nextIndex]
+  }
+
+  var completedCount: Int {
+    succeededIDs.count
+  }
+
+  var remainingIDs: [String] {
+    var remaining: [String] = []
+    for id in targetIDs {
+      if !succeededIDs.contains(where: { stringEquals($0, id) }) {
+        remaining.append(id)
+      }
+    }
+    return remaining
+  }
+
+  mutating func recordSuccess(for targetID: String) {
+    if !succeededIDs.contains(where: { stringEquals($0, targetID) }) {
+      succeededIDs.append(targetID)
+    }
+    if nextIndex < targetIDs.count && stringEquals(targetIDs[nextIndex], targetID) {
+      nextIndex += 1
+    }
+  }
+
+  static func displayStatus(outcomeStatus: String?, action: String) -> String? {
+    if let outcomeStatus {
+      let lowered = stringLowercased(stringTrim(outcomeStatus))
+      if stringEquals(lowered, "suspended") { return "Suspended" }
+      if stringEquals(lowered, "banned") { return "Banned" }
+      if stringEquals(lowered, "unsuspended") || stringEquals(lowered, "active") { return "Active" }
+      if stringEquals(lowered, "inactive") { return "Inactive" }
+      if stringEquals(lowered, "deleted") { return "Deleted" }
+      return nil
+    }
+    let loweredAction = stringLowercased(stringTrim(action))
+    if stringEquals(loweredAction, "suspend") { return "Suspended" }
+    if stringEquals(loweredAction, "ban") { return "Banned" }
+    if stringEquals(loweredAction, "unsuspend") { return "Active" }
+    return nil
+  }
+
+  static func displayRole(outcomeRole: String?) -> String? {
+    guard let outcomeRole else { return nil }
+    let trimmed = stringTrim(outcomeRole)
+    guard !stringIsEmpty(trimmed) else { return nil }
+    let lowered = stringLowercased(trimmed)
+    if stringEquals(lowered, "admin") { return "Admin" }
+    if stringEquals(lowered, "contributor") { return "Contributor" }
+    return stringCapitalized(lowered)
+  }
+}
+
 #if SERVER
   import CSSBuilder
   import DesignTokens
@@ -519,6 +593,7 @@ internal enum UsersBulkActionPrompt {
       pendingAction = ""
       pendingLabel = ""
       clearError()
+      syncSelectAllCheckbox()
       updateButtonStates()
     }
 
@@ -598,22 +673,24 @@ internal enum UsersBulkActionPrompt {
       inFlight = true
       updateButtonStates()
       DialogView.close(dialog)
-      runBulkAction(ids: selected.map { $0.id }, index: 0, action: action, label: label)
+      let progress = UsersBulkModerationProgress(targetIDs: selected.map { $0.id })
+      runBulkAction(progress: progress, action: action, label: label)
     }
 
-    private func runBulkAction(ids: [String], index: Int, action: String, label: String) {
+    private func runBulkAction(progress: UsersBulkModerationProgress, action: String, label: String) {
       guard !stringIsEmpty(baseURL) else {
         inFlight = false
+        syncSelectAllCheckbox()
         updateButtonStates()
         return
       }
-      guard index < ids.count else {
+      guard let targetID = progress.currentTargetID else {
         window.location.reload()
         return
       }
       let url = AdminPathEncoding.join(
         baseURL,
-        [AdminPathEncoding.segment(ids[index]), AdminPathEncoding.segment(action)]
+        [AdminPathEncoding.segment(targetID), AdminPathEncoding.segment(action)]
       )
       let options = RequestInit(
         method: "POST",
@@ -623,24 +700,107 @@ internal enum UsersBulkActionPrompt {
         ]
       )
       window.fetch(url, options) { [self] response in
-        if AdminFetchResponseCheck.isModerationSuccess(
+        if let outcome = AdminFetchResponseCheck.parseModerationSuccess(
           status: response.status,
           body: response.text,
           contentType: response.contentType,
           redirected: response.redirected
         ) {
-          self.runBulkAction(ids: ids, index: index + 1, action: action, label: label)
+          var nextProgress = progress
+          nextProgress.recordSuccess(for: targetID)
+          self.reconcileSucceededRow(userID: targetID, outcome: outcome, action: action)
+          self.runBulkAction(progress: nextProgress, action: action, label: label)
         } else {
           self.inFlight = false
+          self.syncSelectAllCheckbox()
           self.updateButtonStates()
           self.showError(
             AdminFetchErrorMessage.userModeration(
               label: label,
               status: response.status,
-              completedCount: index
+              completedCount: progress.completedCount
             )
           )
         }
+      }
+    }
+
+    private func reconcileSucceededRow(
+      userID: String,
+      outcome: AdminFetchResponseCheck.ModerationOutcome,
+      action: String
+    ) {
+      let checkboxes = tableEl.querySelectorAll("input[name='row-selection']")
+      for checkbox in checkboxes {
+        guard let input = checkbox as? HTML.HTMLInputElement,
+          stringEquals(input.value, userID)
+        else { continue }
+        if input.checked {
+          input.checked = false
+          input.dispatchEvent(CustomEvent(type: "change", detail: "", bubbles: true))
+        }
+        if let row = input.closest("tr") {
+          row.classList.remove("table-row-selected")
+          if let newStatus = UsersBulkModerationProgress.displayStatus(
+            outcomeStatus: outcome.status,
+            action: action
+          ) {
+            updateCell(in: row, columnID: "status", text: newStatus)
+          }
+          if let newRole = UsersBulkModerationProgress.displayRole(outcomeRole: outcome.role) {
+            updateCell(in: row, columnID: "role", text: newRole)
+          }
+        }
+      }
+      syncSelectAllCheckbox()
+    }
+
+    private func columnIndex(for columnID: String) -> Int? {
+      let headers = tableEl.querySelectorAll("thead th")
+      for (index, header) in headers.enumerated() {
+        if let id = header.getAttribute(data("table-column-id")), stringEquals(id, columnID) {
+          return index
+        }
+      }
+      return nil
+    }
+
+    private func updateCell(in row: DOM.Element, columnID: String, text: String) {
+      guard let index = columnIndex(for: columnID) else { return }
+      let cells = row.querySelectorAll(":scope > td, :scope > th")
+      guard index < cells.count else { return }
+      let cell = cells[index]
+      _ = cell.setAttribute("title", text)
+      if let content = cell.querySelector(".table-cell-content") {
+        content.textContent = text
+      } else {
+        cell.textContent = text
+      }
+    }
+
+    private func syncSelectAllCheckbox() {
+      guard let selectAllEl = tableEl.querySelector("input[name='select-all']"),
+        let selectAll = selectAllEl as? HTML.HTMLInputElement
+      else { return }
+      let checkboxes = tableEl.querySelectorAll("input[name='row-selection']")
+      var totalCount = 0
+      var checkedCount = 0
+      for checkbox in checkboxes {
+        guard let input = checkbox as? HTML.HTMLInputElement else { continue }
+        totalCount += 1
+        if input.checked {
+          checkedCount += 1
+        }
+      }
+      if totalCount == 0 || checkedCount == 0 {
+        selectAll.checked = false
+        selectAllEl.indeterminate = false
+      } else if checkedCount == totalCount {
+        selectAll.checked = true
+        selectAllEl.indeterminate = false
+      } else {
+        selectAll.checked = false
+        selectAllEl.indeterminate = true
       }
     }
 
