@@ -1,21 +1,26 @@
 #if SERVER
   import Foundation
 
-  /// Runtime configuration for AdminCore (base URL path for all admin routes).
+  /// Runtime configuration for AdminCore (base URL path and optional site branding).
   ///
   /// Set ``shared`` early in application startup before rendering any admin views:
   ///
   /// ```swift
-  /// Configuration.shared = Configuration(baseRoute: "/admin")
+  /// Configuration.shared = Configuration(baseRoute: "/admin", siteName: "My Site")
   /// ```
   public struct Configuration: Sendable {
     /// URL path prefix for the admin console (no trailing slash). Default: `"/admin-console"`.
     public var baseRoute: String
+    /// Product or site display name used in admin exports such as MFA recovery code files.
+    public var siteName: String
 
     /// Creates a configuration.
-    /// - Parameter baseRoute: Root path for admin routes (e.g. `"/admin-console"`).
-    public init(baseRoute: String = "/admin-console") {
+    /// - Parameters:
+    ///   - baseRoute: Root path for admin routes (e.g. `"/admin-console"`).
+    ///   - siteName: Optional product/site display name (e.g. `"Gnorium"`).
+    public init(baseRoute: String = "/admin-console", siteName: String = "") {
       self.baseRoute = baseRoute
+      self.siteName = siteName
     }
 
     /// Whether `baseRoute` is blank after trimming ASCII whitespace.

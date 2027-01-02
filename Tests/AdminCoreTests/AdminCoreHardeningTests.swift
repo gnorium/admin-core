@@ -554,8 +554,11 @@ final class AdminCoreHardeningTests: XCTestCase {
 
   func testNavbarAndLayoutUseNormalizedConfigurationRoutesAndOmitEmptySignOut() throws {
     Configuration.shared = Configuration(baseRoute: "/ops/")
-    let opsNavEls = elements(in: NavbarView(username: "alice").build())
-    let opsBrand = try XCTUnwrap(opsNavEls.first { hasClass("navbar-brand", in: $0) })
+    let opsNavRoot = AdminCoreNavbarView(username: "alice").build()
+    let opsNavRootEl = try XCTUnwrap(opsNavRoot as? DOM.Element)
+    XCTAssertTrue(hasClass("admin-core-navbar-view", in: opsNavRootEl))
+    let opsNavEls = elements(in: opsNavRoot)
+    let opsBrand = try XCTUnwrap(opsNavEls.first { hasClass("admin-core-navbar-brand", in: $0) })
     XCTAssertEqual(opsBrand.tag, "a")
     XCTAssertEqual(attribute("href", in: opsBrand), "/ops")
     let opsSignOutForm = try XCTUnwrap(opsNavEls.first { $0.tag == "form" })
@@ -568,8 +571,8 @@ final class AdminCoreHardeningTests: XCTestCase {
     XCTAssertEqual(attribute("action", in: opsLayoutForm), "/ops/sign-out")
 
     Configuration.shared = Configuration(baseRoute: "   ")
-    let emptyNavEls = elements(in: NavbarView(username: "alice").build())
-    let emptyBrand = try XCTUnwrap(emptyNavEls.first { hasClass("navbar-brand", in: $0) })
+    let emptyNavEls = elements(in: AdminCoreNavbarView(username: "alice").build())
+    let emptyBrand = try XCTUnwrap(emptyNavEls.first { hasClass("admin-core-navbar-brand", in: $0) })
     XCTAssertEqual(emptyBrand.tag, "span")
     XCTAssertNil(attribute("href", in: emptyBrand))
     XCTAssertTrue(emptyNavEls.filter { $0.tag == "form" }.isEmpty)
@@ -849,5 +852,36 @@ final class AdminCoreHardeningTests: XCTestCase {
     let editorSource = try String(contentsOf: editorSourceURL, encoding: .utf8)
     XCTAssertTrue(editorSource.contains(#"form.querySelectorAll(".select-view")"#))
     XCTAssertTrue(editorSource.contains(#"selectView.addEventListener("select-change")"#))
+  }
+
+  // MARK: - RecoveryCodesView siteName parameterization
+
+  func testRecoveryCodesViewUsesConfiguredOrExplicitSiteNameWithoutHardcodedBrand() throws {
+    Configuration.shared = Configuration(baseRoute: "/admin-console", siteName: "")
+    let unbrandedHTML = RecoveryCodesView(
+      username: "alice",
+      codes: ["ABCD-EFGH"],
+      continueURL: "/account"
+    ).build().render()
+    XCTAssertTrue(unbrandedHTML.contains(#"download="recovery-codes-alice.txt""#))
+    XCTAssertFalse(unbrandedHTML.lowercased().contains("gnorium"))
+
+    Configuration.shared = Configuration(baseRoute: "/admin-console", siteName: "Acme Ops")
+    let configuredHTML = RecoveryCodesView(
+      username: "alice",
+      codes: ["ABCD-EFGH"],
+      continueURL: "/account"
+    ).build().render()
+    XCTAssertTrue(configuredHTML.contains(#"download="acme-ops-recovery-codes-alice.txt""#))
+    XCTAssertTrue(configuredHTML.contains("Acme%20Ops%20recovery%20codes%20for%20%40alice"))
+
+    let explicitHTML = RecoveryCodesView(
+      username: "admin",
+      codes: ["ABCD-EFGH"],
+      continueURL: "/admin-console",
+      siteName: "Gnorium"
+    ).build().render()
+    XCTAssertTrue(explicitHTML.contains(#"download="gnorium-recovery-codes-admin.txt""#))
+    XCTAssertTrue(explicitHTML.contains("Gnorium%20recovery%20codes%20for%20%40admin"))
   }
 }

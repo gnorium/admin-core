@@ -7,8 +7,6 @@
   import WebComponents
   import WebTypes
 
-  private var baseRoute: String { Configuration.shared.baseRoute }
-
   /// MFA enrollment: when setup has not started yet, offers the same-origin
   /// "Start setup" button (`POST /account/authentication/setup/start`); once a
   /// pending secret exists in the session, shows the QR code for an

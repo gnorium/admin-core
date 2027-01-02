@@ -19,7 +19,7 @@ LayoutView(
 | Parameter | Behavior |
 | --- | --- |
 | `navbar` / `sidebar` | Custom nodes; when non-`nil`, replace defaults |
-| `showNavbar` / `showSidebar` | When true and custom is `nil`, render ``NavbarView`` / ``SidebarView`` |
+| `showNavbar` / `showSidebar` | When true and custom is `nil`, render ``AdminCoreNavbarView`` / ``AdminSidebarView`` |
 | `signOutUrl` | Defaults to `{baseRoute}/sign-out`; the navbar POSTs to it (a form, never a link), so the route must be POST |
 
 Base path for links comes from ``Configuration/shared``.
@@ -27,7 +27,7 @@ Base path for links comes from ``Configuration/shared``.
 ## Sidebar and navbar
 
 - ``SidebarView`` — default destinations (dashboard, users, database, …) or pass ``SidebarItem`` arrays.
-- ``NavbarView`` — site name, welcome line, sign out (a POST form).
+- ``AdminCoreNavbarView`` — site name, welcome line, sign out (a POST form).
 
 ## Auth pages
 

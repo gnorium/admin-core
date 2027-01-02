@@ -21,11 +21,15 @@
     public let codes: [String]
     /// Where Continue goes.
     public let continueURL: String
+    /// Product or site name written to the downloaded recovery-code header and filename.
+    public let siteName: String
 
-    public init(username: String, codes: [String], continueURL: String) {
+    public init(username: String, codes: [String], continueURL: String, siteName: String? = nil) {
       self.username = username
       self.codes = codes
       self.continueURL = continueURL
+      self.siteName = (siteName ?? Configuration.shared.siteName)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public func build() -> DOM.Node {
@@ -37,9 +41,12 @@
             || (scalar >= "0" && scalar <= "9")
             || scalar == "." || scalar == "_" || scalar == "-"
         })
-      let header = username.isEmpty ? "Gnorium recovery codes" : "Gnorium recovery codes for @\(username)"
+      let headerPrefix = siteName.isEmpty ? "Recovery codes" : "\(siteName) recovery codes"
+      let header = username.isEmpty ? headerPrefix : "\(headerPrefix) for @\(username)"
+      let siteSlug = AdminSlugGenerator.slugify(siteName)
+      let fileBase = siteSlug.isEmpty ? "recovery-codes" : "\(siteSlug)-recovery-codes"
       let filename =
-        safeUsername.isEmpty ? "gnorium-recovery-codes.txt" : "gnorium-recovery-codes-\(safeUsername).txt"
+        safeUsername.isEmpty ? "\(fileBase).txt" : "\(fileBase)-\(safeUsername).txt"
       let file =
         "\(header)\nEach code works once, in place of a code from your authenticator app.\n\n\(text)\n"
       let encoded =

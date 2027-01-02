@@ -131,7 +131,6 @@
           gap(spacing24)
           maxWidth(px(1000))
           marginInline(.auto)
-          padding(spacing24)
         }
         descendant(".table-editor-header") {
           display(.flex)

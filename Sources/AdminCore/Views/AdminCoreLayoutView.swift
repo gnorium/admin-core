@@ -58,7 +58,7 @@
           if let navbar = navbar {
             navbar
           } else if showNavbar {
-            NavbarView(siteName: siteName, username: username, signOutUrl: signOutUrl)
+            AdminCoreNavbarView(siteName: siteName, username: username, signOutUrl: signOutUrl)
           }
 
           div {

@@ -11,7 +11,7 @@ import XCTest
 /// - `UsersView` `.users-stats` auto-fit grid with `min-inline-size: 0` for 320px reflow
 /// - `UsersView` & `TableBrowserView` row-selection accessible labels, `data-row-label`, and single-row confirmations
 /// - `TableRowEditorView` column-scoped `"Set <column> to NULL"` checkbox labels with visually hidden column segment
-/// - `AdminSidebarView` `aria-labelledby="admin-sidebar-heading"` and `AdminCore.NavbarView` `aria-label` landmarks
+/// - `AdminSidebarView` `aria-labelledby="admin-sidebar-heading"` and `AdminCoreNavbarView` `aria-label` landmarks
 final class AdminA11yClipboardAndMobileTests: XCTestCase {
   private func elements(in node: DOM.Node) -> [DOM.Element] {
     if let fragment = node as? DOM.DocumentFragment {
@@ -375,7 +375,7 @@ final class AdminA11yClipboardAndMobileTests: XCTestCase {
     XCTAssertTrue(hiddenRule.contains("clip: rect("))
   }
 
-  // MARK: - AdminSidebarView and AdminCore.NavbarView landmarks
+  // MARK: - AdminSidebarView and AdminCoreNavbarView landmarks
 
   func testAdminSidebarAndNavbarExposeDistinctAccessibleNavLandmarks() throws {
     let sidebarRoot = AdminSidebarView().build()
@@ -389,9 +389,12 @@ final class AdminA11yClipboardAndMobileTests: XCTestCase {
     XCTAssertTrue(hasClass("sidebar-title", in: sidebarHeading))
     XCTAssertTrue(text(in: sidebarHeading).contains("Admin Console"))
 
-    let navbarRoot = NavbarView(username: "alice").build()
+    let navbarRoot = AdminCoreNavbarView(username: "alice").build()
+    let navbarRootEl = try XCTUnwrap(navbarRoot as? DOM.Element)
+    XCTAssertTrue(hasClass("admin-core-navbar-view", in: navbarRootEl))
     let navbarElements = elements(in: navbarRoot)
     let navbarNav = try XCTUnwrap(navbarElements.first { $0.tag == "nav" })
+    XCTAssertTrue(hasClass("admin-core-navbar-nav", in: navbarNav))
     XCTAssertEqual(attribute("aria-label", in: navbarNav), "Admin navigation")
   }
 }

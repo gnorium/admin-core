@@ -9,7 +9,7 @@ AdminCore helps you ship an admin console without reinventing tables, auth scree
 - **Declarative models** — implement ``ModelAdmin`` and register with ``Registry``
 - **Field configs** — ``FieldConfig`` / ``FieldType`` for create and edit forms
 - **Pages** — list (``IndexView``), users, database browser, MFA, sign-in
-- **Layout** — ``LayoutView`` with ``SidebarView`` and ``NavbarView``
+- **Layout** — ``AdminCoreLayoutView`` with ``AdminSidebarView`` and ``AdminCoreNavbarView``
 - **Client** — WASM hydration types (`IndexHydration`, `UsersHydration`, and others) for selection and bulk actions
 
 > **API reference scope:** DocC is built for the **server** (`SERVER`) target. Hydration types are compiled only for WebAssembly (`CLIENT` / wasi) and appear in <doc:ClientHydration> by name, not as linked symbols.
@@ -41,9 +41,9 @@ AdminCore helps you ship an admin console without reinventing tables, auth scree
 
 ### Layout
 
-- ``LayoutView``
-- ``NavbarView``
-- ``SidebarView``
+- ``AdminCoreLayoutView``
+- ``AdminCoreNavbarView``
+- ``AdminSidebarView``
 - ``SidebarItem``
 
 ### Model list pages

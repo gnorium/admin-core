@@ -10,7 +10,9 @@
   /// Top navigation bar for authenticated admin pages.
   ///
   /// Shows the site name, greeting with `username`, and a sign-out control.
-  public struct NavbarView: HTMLContent {
+  /// Named for its package so its stylesheet and root class never collide with
+  /// a host app's `NavbarView`.
+  public struct AdminCoreNavbarView: HTMLContent {
     let siteName: String
     let username: String
     let signOutUrl: String?
@@ -41,30 +43,30 @@
             if !dashboardRoute.isEmpty {
               a { siteName }
                 .href(dashboardRoute)
-                .class("navbar-brand")
+                .class("admin-core-navbar-brand")
             } else {
               span { siteName }
-                .class("navbar-brand")
+                .class("admin-core-navbar-brand")
             }
           }
-          .class("navbar-brand-wrapper")
+          .class("admin-core-navbar-brand-wrapper")
 
           div {
             div {
               span { "Welcome, " }
-                .class("navbar-welcome")
+                .class("admin-core-navbar-welcome")
               span { username }
-                .class("navbar-username")
+                .class("admin-core-navbar-username")
             }
-            .class("navbar-user-details")
+            .class("admin-core-navbar-user-details")
 
             // Ellipsis settings button: quiet, as every navbar's icon
             // buttons are (user, 2026-10-11).
             EllipsisMenuButtonView(weight: .quiet)
           }
-          .class("navbar-actions")
+          .class("admin-core-navbar-actions")
         }
-        .class("navbar-view")
+        .class("admin-core-navbar-nav")
         .ariaLabel("Admin navigation")
 
         // Ellipsis overlay menu
@@ -114,13 +116,13 @@
           }
         }
       }
-      .class("navbar-wrapper")
+      .class("admin-core-navbar-view")
       .style {
         selector("&") {
           display(.flex)
           flexDirection(.column)
         }
-        selector(".navbar-view") {
+        selector(".admin-core-navbar-nav") {
           backgroundColor(backgroundColorBase)
           padding(spacing16)
           display(.flex)
@@ -128,11 +130,11 @@
           alignItems(.center)
           borderBottom(borderWidthBase, borderStyleBase, borderColorSubtle)
         }
-        selector(".navbar-brand-wrapper") {
+        selector(".admin-core-navbar-brand-wrapper") {
           display(.flex)
           alignItems(.center)
         }
-        selector(".navbar-brand") {
+        selector(".admin-core-navbar-brand") {
           fontFamily(typographyFontSans)
           fontSize(fontSizeLarge18)
           fontWeight(fontWeightSemiBold)
@@ -141,21 +143,21 @@
           letterSpacing(px(0.5))
           textTransform(.uppercase)
         }
-        selector(".navbar-actions") {
+        selector(".admin-core-navbar-actions") {
           display(.flex)
           gap(spacing16)
           alignItems(.center)
         }
-        selector(".navbar-user-details") {
+        selector(".admin-core-navbar-user-details") {
           display(.flex)
           alignItems(.center)
           gap(spacing4)
         }
-        selector(".navbar-welcome") {
+        selector(".admin-core-navbar-welcome") {
           fontSize(fontSizeMedium16)
           color(colorSubtle)
         }
-        selector(".navbar-username") {
+        selector(".admin-core-navbar-username") {
           fontSize(fontSizeMedium16)
           fontWeight(fontWeightSemiBold)
           color(colorBase)

@@ -602,6 +602,29 @@ public enum AdminSlugGenerator {
                 outlineOffset(borderWidthBase)
               }
             }
+            selector("&[data-status='error'] .admin-tags-input", "& .admin-tags-input[aria-invalid='true']") {
+              borderColor(borderColorRed)
+            }
+            descendant(".admin-tags-error") {
+              display(.flex)
+              alignItems(.flexStart)
+              gap(spacing8)
+              margin(0)
+              fontFamily(typographyFontSans)
+              fontSize(fontSizeMedium16)
+              lineHeight(lineHeightSmall22)
+              color(colorRed)
+            }
+            descendant(".admin-tags-error-icon") {
+              display(.inlineFlex)
+              alignItems(.center)
+              justifyContent(.flexStart)
+              flexShrink(0)
+              height(lineHeightSmall22)
+            }
+            descendant(".admin-tags-error-text") {
+              flex(1)
+            }
             descendant(".admin-tag-add") {
               paddingBlock(spacing12)
               paddingInline(spacing16)
@@ -848,24 +871,25 @@ internal enum AdminTagFieldDraftLogic {
 }
 
 #if CLIENT
+  import DesignTokens
   import DOMBuilder
   import HTMLBuilder
   import WebAPIs
+  import WebComponents
   import WebTypes
 
   /// Client hydration for admin form fields rendered by `AdminFieldRenderer`:
   /// - Tag chip creation/removal submitting repeated `<input type="hidden">` values
   /// - Slug auto-generation from `data-slug-source-id` during create until manual edit
-  /// - Required `SelectView` validation with inline error, `aria-invalid`, and focus
+  /// - Checkbox hidden unchecked-value fallbacks
   public class AdminFieldHydration: @unchecked Sendable {
     public static nonisolated(unsafe) var instance: AdminFieldHydration?
 
     public static func hydrateIfPresent() {
       let hasTags = document.querySelector(".admin-tags-field") != nil
       let hasSlug = document.querySelector("input[data-slug-source-id]") != nil
-      let hasRequiredSelect = document.querySelector(".select-view[data-required='true']") != nil
       let hasCheckboxFallback = document.querySelector("input[type='hidden'].admin-checkbox-unchecked-value") != nil
-      guard hasTags || hasSlug || hasRequiredSelect || hasCheckboxFallback else { return }
+      guard hasTags || hasSlug || hasCheckboxFallback else { return }
       if let instance {
         instance.hydrateAll()
       } else {
@@ -880,7 +904,6 @@ internal enum AdminTagFieldDraftLogic {
     private func hydrateAll() {
       hydrateTagFields()
       hydrateSlugFields()
-      hydrateRequiredSelects()
       hydrateCheckboxFallbacks()
     }
 
@@ -958,6 +981,7 @@ internal enum AdminTagFieldDraftLogic {
       field.removeAttribute("data-status")
       if let existing = field.querySelector(".admin-tags-error") {
         existing.remove()
+        existing.forgetIfDetached()
       }
       if let describedBy = inputEl.getAttribute("aria-describedby") {
         let parts = stringSplit(describedBy, separator: " ").filter {
@@ -976,11 +1000,24 @@ internal enum AdminTagFieldDraftLogic {
       _ = inputEl.setAttribute("aria-invalid", "true")
       _ = field.setAttribute("data-status", "error")
       if field.querySelector(".admin-tags-error") == nil {
-        let errorEl = document.createElement("p")
+        let errorEl = document.createElement(.div)
         _ = errorEl.setAttribute("id", errorID)
         _ = errorEl.setAttribute("class", "admin-tags-error")
+        _ = errorEl.setAttribute("data-status", "error")
         _ = errorEl.setAttribute("role", "alert")
-        errorEl.textContent = "Add at least one tag."
+        _ = errorEl.setAttribute("aria-live", "polite")
+
+        let iconEl = document.createElement(.span)
+        _ = iconEl.setAttribute("class", "admin-tags-error-icon")
+        _ = iconEl.setAttribute("aria-hidden", "true")
+        iconEl.innerHTML = StatusIconView(.error, size: fontSizeMedium16).render()
+        errorEl.appendChild(iconEl)
+
+        let textEl = document.createElement(.span)
+        _ = textEl.setAttribute("class", "admin-tags-error-text")
+        textEl.textContent = "Add at least one tag."
+        errorEl.appendChild(textEl)
+
         field.appendChild(errorEl)
       }
       let existing = inputEl.getAttribute("aria-describedby") ?? ""
@@ -1177,78 +1214,6 @@ internal enum AdminTagFieldDraftLogic {
         _ = resolvedSource.addEventListener(.input) { _ in
           guard !stringEquals(slugInput.getAttribute(data("slug-manual")) ?? "", "true") else { return }
           slugInput.value = AdminSlugGenerator.slugify(resolvedSource.inputValue)
-        }
-      }
-    }
-
-    private func hydrateRequiredSelects() {
-      for selectView in document.querySelectorAll(".select-view[data-required='true']") {
-        guard !stringEquals(selectView.getAttribute(data("select-required-bound")) ?? "", "true"),
-          let handle = selectView.querySelector(".select-handle"),
-          let hiddenInput = selectView.querySelector(".select-hidden-input") as? HTML.HTMLInputElement,
-          let form = selectView.closest("form")
-        else { continue }
-        selectView.setAttribute(data("select-required-bound"), "true")
-
-        let handleID = handle.getAttribute("id") ?? "select"
-        let errorID = stringJoin([handleID, "-required-error"], separator: "")
-
-        let clearError: @Sendable () -> Void = {
-          handle.removeAttribute("aria-invalid")
-          selectView.removeAttribute("data-status")
-          if let existing = selectView.querySelector(".admin-select-error") {
-            existing.remove()
-          }
-          if let describedBy = handle.getAttribute("aria-describedby") {
-            let parts = stringSplit(describedBy, separator: " ").filter {
-              !stringIsEmpty($0) && !stringEquals($0, errorID)
-            }
-            if parts.isEmpty {
-              handle.removeAttribute("aria-describedby")
-            } else {
-              _ = handle.setAttribute("aria-describedby", stringJoin(parts, separator: " "))
-            }
-          }
-        }
-
-        let showError: @Sendable () -> Void = {
-          _ = handle.setAttribute("aria-invalid", "true")
-          _ = selectView.setAttribute("data-status", "error")
-          if selectView.querySelector(".admin-select-error") == nil {
-            let errorEl = document.createElement("p")
-            _ = errorEl.setAttribute("id", errorID)
-            _ = errorEl.setAttribute("class", "admin-select-error")
-            _ = errorEl.setAttribute("role", "alert")
-            errorEl.textContent = "Select an option."
-            selectView.appendChild(errorEl)
-          }
-          let existing = handle.getAttribute("aria-describedby") ?? ""
-          let parts = stringSplit(existing, separator: " ").filter { !stringIsEmpty($0) }
-          if !parts.contains(where: { stringEquals($0, errorID) }) {
-            var updated = parts
-            updated.append(errorID)
-            _ = handle.setAttribute("aria-describedby", stringJoin(updated, separator: " "))
-          }
-        }
-
-        _ = selectView.addEventListener("select-change") { _ in
-          if !stringIsEmpty(stringTrim(hiddenInput.value)) {
-            clearError()
-          }
-        }
-
-        _ = form.addEventListener(.submit) { (event: Event) in
-          guard !stringEquals(handle.getAttribute("aria-disabled") ?? "", "true") else { return }
-          if stringIsEmpty(stringTrim(hiddenInput.value)) {
-            let shouldFocus = !event.defaultPrevented
-            event.preventDefault()
-            showError()
-            if shouldFocus {
-              handle.focus()
-            }
-          } else {
-            clearError()
-          }
         }
       }
     }

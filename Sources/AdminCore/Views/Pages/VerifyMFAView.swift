@@ -6,8 +6,6 @@
   import WebComponents
   import WebTypes
 
-  private var baseRoute: String { Configuration.shared.baseRoute }
-
   /// The MFA step after a password sign-in: the code from the authenticator
   /// app, or, when the app is lost, one of the recovery codes (each works
   /// once).
@@ -17,7 +15,7 @@
   public struct VerifyMFAView: HTMLContent {
     /// The local path to return to once verified, if any.
     public let redirect: String?
-    /// Form action URL; defaults to the admin console's verify endpoint.
+    /// Form action URL; defaults to `"/account/authentication/verify"`.
     public let action: String?
 
     public init(redirect: String? = nil, action: String? = nil) {

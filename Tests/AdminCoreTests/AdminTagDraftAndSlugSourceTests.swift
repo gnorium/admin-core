@@ -1,4 +1,5 @@
 import DOMBuilder
+import Foundation
 import HTMLBuilder
 import WebTypes
 import XCTest
@@ -181,5 +182,27 @@ final class AdminTagDraftAndSlugSourceTests: XCTestCase {
 
     // Verify AdminSlugGenerator normalizes multiline textarea and Markdown content cleanly.
     XCTAssertEqual(AdminSlugGenerator.slugify("# Hello World\nSecond line!"), "hello-world-second-line")
+  }
+
+  func testTagFieldStylesAdminTagsErrorAndLeavesRequiredSelectsToSelectHydration() throws {
+    let requiredTags = FieldConfig(name: "keywords", label: "Keywords", fieldType: .tags, required: true)
+    let sheets = HTMLGlobalStyle.collecting {
+      _ = AdminFieldRenderer.render(requiredTags, value: "", multiValues: [], isCreate: true)
+    }.currentStyleSheets()
+    let css = sheets.map(\.css).joined(separator: "\n")
+    XCTAssertTrue(css.contains(".admin-tags-error"))
+    XCTAssertTrue(css.contains(".admin-tags-error-icon"))
+    XCTAssertTrue(css.contains(".admin-tags-error-text"))
+    XCTAssertTrue(css.contains("border-color: var(--border-color-red)") || css.contains("border-color:var(--border-color-red)"))
+
+    let rendererURL = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent()  // AdminCoreTests
+      .deletingLastPathComponent()  // Tests
+      .deletingLastPathComponent()  // admin-core
+      .appendingPathComponent("Sources/AdminCore/Views/Pages/AdminFieldRenderer.swift")
+    let source = try String(contentsOf: rendererURL, encoding: .utf8)
+    XCTAssertFalse(source.contains("hydrateRequiredSelects"), "SelectHydration owns required SelectView validation")
+    XCTAssertFalse(source.contains("admin-select-error"), "Duplicate unstyled .admin-select-error must not exist")
+    XCTAssertTrue(source.contains(#"StatusIconView(.error, size: fontSizeMedium16).render()"#))
   }
 }

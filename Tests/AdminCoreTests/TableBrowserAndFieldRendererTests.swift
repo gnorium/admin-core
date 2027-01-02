@@ -263,6 +263,13 @@ final class TableBrowserAndFieldRendererTests: XCTestCase {
     let css = sheets.map(\.css).joined(separator: "\n")
     XCTAssertFalse(css.contains(".field-group"), "Obsolete .field-group selector must not be emitted")
 
+    // Root padding must match TableRowEditorView (no extra padding on .table-row-creator-view).
+    let rootRule = try XCTUnwrap(
+      css.components(separatedBy: "}").first { $0.contains(".table-row-creator-view {") || $0.contains(".table-row-creator-view{") },
+      "Expected .table-row-creator-view root CSS rule"
+    )
+    XCTAssertFalse(rootRule.contains("padding:"), "TableRowCreatorView must not apply outer padding: \(rootRule)")
+
     for expectedClass in [
       "table-row-creator-view",
       "table-editor-header",
