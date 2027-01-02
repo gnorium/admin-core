@@ -1,5 +1,28 @@
 import EmbeddedSwiftUtilities
 
+/// Pure WASM-safe operation-generation gate shared by async admin views
+/// (`IndexView`, `TableRowDetailsView`, `UsersView`) so completed requests from
+/// a detached, replaced, or bfcache-reset view never reconcile stale controls,
+/// present stale errors, reload, or navigate away from a replacement view.
+internal struct AdminOperationGate: Sendable {
+  private(set) var generation: Int = 0
+
+  init() {}
+
+  mutating func begin() -> Int {
+    generation &+= 1
+    return generation
+  }
+
+  mutating func invalidate() {
+    generation &+= 1
+  }
+
+  func isCurrent(_ token: Int, isConnected: Bool) -> Bool {
+    isConnected && generation == token
+  }
+}
+
 /// Pure WASM-safe delete confirmation prompt builder shared by `IndexHydration`
 /// and host unit tests.
 internal enum IndexDeletePrompt {
@@ -187,6 +210,7 @@ internal enum IndexDeletePrompt {
     private var baseRoute: String = ""
     private var urlPath: String = ""
     private var deleting: Bool = false
+    private var operationGate = AdminOperationGate()
 
     init(root: DOM.Element) {
       self.root = root
@@ -230,7 +254,12 @@ internal enum IndexDeletePrompt {
       updateButtonStates()
     }
 
+    func invalidateOperations() {
+      operationGate.invalidate()
+    }
+
     func handlePageshow() {
+      operationGate.invalidate()
       deleting = false
       clearError()
       updateButtonStates()
@@ -337,6 +366,7 @@ internal enum IndexDeletePrompt {
       let ids = targets.map { $0.id }
 
       deleting = true
+      let generation = operationGate.begin()
       updateButtonStates()
       DialogView.close(dialog)
 
@@ -353,6 +383,9 @@ internal enum IndexDeletePrompt {
         body: .text(AdminDeletePayload.encodeTargets(targets))
       )
       window.fetch(AdminPathEncoding.join(listURL, ["delete"]), options) { [self] response in
+        guard self.operationGate.isCurrent(generation, isConnected: self.root.isConnected) else {
+          return
+        }
         if AdminFetchResponseCheck.isDeleteRowsSuccess(
           status: response.status,
           body: response.text,
@@ -400,7 +433,15 @@ internal enum IndexDeletePrompt {
     }
 
     private static func pruneDisconnected() {
-      activeInstances = activeInstances.filter { $0.root.isConnected }
+      var kept: [IndexInstance] = []
+      for inst in activeInstances {
+        if inst.root.isConnected {
+          kept.append(inst)
+        } else {
+          inst.invalidateOperations()
+        }
+      }
+      activeInstances = kept
     }
 
     private static func bindPageshowIfNeeded() {

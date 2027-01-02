@@ -284,4 +284,106 @@ final class TableBrowserAndFieldRendererTests: XCTestCase {
       )
     }
   }
+
+  func testExplicitlyEmptyMultiValuesDoNotResurrectScalarOrDefaultValues() throws {
+    struct TaggedAdmin: ModelAdmin {
+      let modelName = "Entry"
+      let modelNamePlural = "Entries"
+      let listFields = ["tags"]
+      var editFields: [FieldConfig] {
+        [
+          FieldConfig(
+            name: "tags",
+            label: "Tags",
+            fieldType: .tags,
+            defaultValue: "default-tag"
+          ),
+          FieldConfig(
+            name: "roles",
+            label: "Roles",
+            fieldType: .multiSelect,
+            options: [("admin", "Admin"), ("editor", "Editor"), ("viewer", "Viewer")],
+            defaultValue: "viewer"
+          ),
+        ]
+      }
+    }
+
+    let clearedData = FormData(
+      id: "row-1",
+      values: ["tags": "old", "roles": "admin"],
+      multiValues: ["tags": [], "roles": []]
+    )
+    XCTAssertEqual(clearedData.valuesList(for: "tags", defaultValue: "default-tag"), [])
+    XCTAssertEqual(clearedData.valuesList(for: "roles", defaultValue: "viewer"), [])
+
+    let absentMultiData = FormData(values: [:], multiValues: [:])
+    XCTAssertEqual(absentMultiData.valuesList(for: "tags", defaultValue: "default-tag"), ["default-tag"])
+
+    let admin = AnyModelAdmin(TaggedAdmin())
+
+    // Creator view must not resurrect scalar or default values when multiValues is explicitly empty.
+    let creatorElements = elements(
+      in: TableRowCreatorView(tableName: "entries", data: clearedData, admin: admin).build()
+    )
+    let creatorTagInputs = creatorElements.filter {
+      $0.tag == "input" && attribute("type", in: $0) == "hidden" && attribute("name", in: $0) == "tags"
+    }
+    XCTAssertTrue(creatorTagInputs.isEmpty, "Cleared tags must not resurrect old or default values in creator")
+    let creatorSelectedRoles = creatorElements.filter {
+      $0.tag == "option" && attribute("selected", in: $0) != nil
+    }
+    XCTAssertTrue(creatorSelectedRoles.isEmpty, "Cleared multiselect must not resurrect old or default values in creator")
+
+    // Editor view rendering and initial snapshot must both reflect the explicitly empty list.
+    let editorRoot = TableRowEditorView(tableName: "entries", data: clearedData, admin: admin).build()
+    let editorElements = elements(in: editorRoot)
+    let tagsColKey = AdminRowEditForm.columnKey("tags")
+    let editorTagInputs = editorElements.filter {
+      $0.tag == "input" && attribute("type", in: $0) == "hidden" && attribute("name", in: $0) == tagsColKey
+    }
+    XCTAssertTrue(editorTagInputs.isEmpty, "Cleared tags must not resurrect old or default values in editor")
+    let editorSelectedRoles = editorElements.filter {
+      $0.tag == "option" && attribute("selected", in: $0) != nil
+    }
+    XCTAssertTrue(editorSelectedRoles.isEmpty, "Cleared multiselect must not resurrect old or default values in editor")
+
+    let tagsFieldBlock = try XCTUnwrap(
+      editorElements.first {
+        hasClass("table-editor-field-block", in: $0) && attribute("data-column-seg", in: $0) == "tags"
+      }
+    )
+    let expectedEmptySnapshot = TableRowEditorSnapshot.encodeInitialAttribute(
+      TableRowEditorSnapshot.encodeTagInputs(name: tagsColKey, tags: [])
+    )
+    XCTAssertEqual(attribute("data-initial-snapshot", in: tagsFieldBlock), expectedEmptySnapshot)
+
+    // Absent multiValues still falls back to scalar or field default.
+    let scalarFallbackElements = elements(
+      in: TableRowCreatorView(
+        tableName: "entries",
+        data: FormData(values: ["tags": "fallback"], multiValues: [:]),
+        admin: admin
+      ).build()
+    )
+    let fallbackTags = scalarFallbackElements
+      .filter { $0.tag == "input" && attribute("type", in: $0) == "hidden" && attribute("name", in: $0) == "tags" }
+      .compactMap { attribute("value", in: $0) }
+    XCTAssertEqual(fallbackTags, ["fallback"])
+  }
+
+  func testAdminOperationGateRejectsStaleGenerationAndDisconnectedRoot() {
+    var gate = AdminOperationGate()
+    let first = gate.begin()
+    XCTAssertTrue(gate.isCurrent(first, isConnected: true))
+    XCTAssertFalse(gate.isCurrent(first, isConnected: false))
+
+    let second = gate.begin()
+    XCTAssertNotEqual(first, second)
+    XCTAssertFalse(gate.isCurrent(first, isConnected: true))
+    XCTAssertTrue(gate.isCurrent(second, isConnected: true))
+
+    gate.invalidate()
+    XCTAssertFalse(gate.isCurrent(second, isConnected: true))
+  }
 }

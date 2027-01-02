@@ -526,6 +526,7 @@ internal enum AdminFetchErrorMessage {
     private var rowVersion: String = ""
     private var baseURL: String = ""
     private var deleting: Bool = false
+    private var operationGate = AdminOperationGate()
 
     init(container: DOM.Element) {
       self.container = container
@@ -548,7 +549,12 @@ internal enum AdminFetchErrorMessage {
       bindEvents()
     }
 
+    func invalidateOperations() {
+      operationGate.invalidate()
+    }
+
     func handlePageshow() {
+      operationGate.invalidate()
       deleting = false
       if let deleteBtn {
         deleteBtn.removeAttribute("disabled")
@@ -593,6 +599,7 @@ internal enum AdminFetchErrorMessage {
           return
         }
         self.deleting = true
+        let generation = self.operationGate.begin()
         _ = deleteBtn.setAttribute("disabled", "disabled")
         _ = deleteBtn.setAttribute("aria-disabled", "true")
         close()
@@ -610,6 +617,9 @@ internal enum AdminFetchErrorMessage {
           body: .text(AdminDeletePayload.encodeTargets([(id: self.rowID, rowVersion: self.rowVersion)]))
         )
         window.fetch(AdminPathEncoding.join(tableURL, ["delete"]), options) { [self] response in
+          guard self.operationGate.isCurrent(generation, isConnected: self.container.isConnected) else {
+            return
+          }
           if AdminFetchResponseCheck.isDeleteRowsSuccess(
             status: response.status,
             body: response.text,
@@ -660,7 +670,15 @@ internal enum AdminFetchErrorMessage {
     }
 
     private static func pruneDisconnected() {
-      activeInstances = activeInstances.filter { $0.container.isConnected }
+      var kept: [TableRowDetailInstance] = []
+      for inst in activeInstances {
+        if inst.container.isConnected {
+          kept.append(inst)
+        } else {
+          inst.invalidateOperations()
+        }
+      }
+      activeInstances = kept
     }
 
     private static func bindPageshowIfNeeded() {

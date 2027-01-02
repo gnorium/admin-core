@@ -519,6 +519,7 @@ internal struct UsersBulkModerationProgress: Sendable {
     private var inFlight: Bool = false
     private var pendingAction: String = ""
     private var pendingLabel: String = ""
+    private var operationGate = AdminOperationGate()
 
     init(root: DOM.Element, tableEl: DOM.Element) {
       self.root = root
@@ -588,7 +589,12 @@ internal struct UsersBulkModerationProgress: Sendable {
       updateButtonStates()
     }
 
+    func invalidateOperations() {
+      operationGate.invalidate()
+    }
+
     func handlePageshow() {
+      operationGate.invalidate()
       inFlight = false
       pendingAction = ""
       pendingLabel = ""
@@ -671,21 +677,31 @@ internal struct UsersBulkModerationProgress: Sendable {
       pendingAction = ""
       pendingLabel = ""
       inFlight = true
+      let generation = operationGate.begin()
       updateButtonStates()
       DialogView.close(dialog)
       let progress = UsersBulkModerationProgress(targetIDs: selected.map { $0.id })
-      runBulkAction(progress: progress, action: action, label: label)
+      runBulkAction(progress: progress, action: action, label: label, generation: generation)
     }
 
-    private func runBulkAction(progress: UsersBulkModerationProgress, action: String, label: String) {
+    private func runBulkAction(
+      progress: UsersBulkModerationProgress,
+      action: String,
+      label: String,
+      generation: Int
+    ) {
       guard !stringIsEmpty(baseURL) else {
-        inFlight = false
-        syncSelectAllCheckbox()
-        updateButtonStates()
+        if operationGate.isCurrent(generation, isConnected: root.isConnected) {
+          inFlight = false
+          syncSelectAllCheckbox()
+          updateButtonStates()
+        }
         return
       }
       guard let targetID = progress.currentTargetID else {
-        window.location.reload()
+        if operationGate.isCurrent(generation, isConnected: root.isConnected) {
+          window.location.reload()
+        }
         return
       }
       let url = AdminPathEncoding.join(
@@ -708,9 +724,16 @@ internal struct UsersBulkModerationProgress: Sendable {
         ) {
           var nextProgress = progress
           nextProgress.recordSuccess(for: targetID)
-          self.reconcileSucceededRow(userID: targetID, outcome: outcome, action: action)
-          self.runBulkAction(progress: nextProgress, action: action, label: label)
+          if self.operationGate.isCurrent(generation, isConnected: self.root.isConnected) {
+            self.reconcileSucceededRow(userID: targetID, outcome: outcome, action: action)
+          }
+          self.runBulkAction(
+            progress: nextProgress, action: action, label: label, generation: generation
+          )
         } else {
+          guard self.operationGate.isCurrent(generation, isConnected: self.root.isConnected) else {
+            return
+          }
           self.inFlight = false
           self.syncSelectAllCheckbox()
           self.updateButtonStates()
@@ -859,7 +882,15 @@ internal struct UsersBulkModerationProgress: Sendable {
     }
 
     private static func pruneDisconnected() {
-      activeInstances = activeInstances.filter { $0.root.isConnected }
+      var kept: [UsersInstance] = []
+      for inst in activeInstances {
+        if inst.root.isConnected {
+          kept.append(inst)
+        } else {
+          inst.invalidateOperations()
+        }
+      }
+      activeInstances = kept
     }
 
     private static func bindPageshowIfNeeded() {

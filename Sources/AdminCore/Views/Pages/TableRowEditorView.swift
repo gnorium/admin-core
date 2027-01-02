@@ -223,7 +223,7 @@ internal enum TableRowEditorSnapshot {
                 let seg = AdminPathEncoding.segment(field.name)
                 let colKey = AdminRowEditForm.columnKey(field.name)
                 let initialValue = data.values[field.name] ?? field.defaultValue ?? ""
-                let initialMultiValues = data.multiValues[field.name] ?? []
+                let initialMultiValues = data.multiValues[field.name]
                 let effectiveField =
                   primaryKeyColumns.contains(field.name) && !field.readOnly
                   ? FieldConfig(
@@ -246,10 +246,10 @@ internal enum TableRowEditorSnapshot {
                       TableRowEditorSnapshot.encodeInput(name: colKey, value: initialValue)
                     )
                   case .tags:
-                    let effectiveTags =
-                      !initialMultiValues.isEmpty
-                      ? initialMultiValues
-                      : (initialValue.isEmpty ? [] : [initialValue])
+                    let effectiveTags = AdminFieldRenderer.resolvedMultiValues(
+                      value: initialValue,
+                      multiValues: initialMultiValues
+                    )
                     return TableRowEditorSnapshot.encodeInitialAttribute(
                       TableRowEditorSnapshot.encodeTagInputs(name: colKey, tags: effectiveTags)
                     )

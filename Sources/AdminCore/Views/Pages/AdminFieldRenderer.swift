@@ -346,11 +346,18 @@ public enum AdminSlugGenerator {
   import WebTypes
 
   enum AdminFieldRenderer {
+    /// Resolves multi-value field items preserving the distinction between an
+    /// absent list (`nil`, falling back to a non-empty scalar `value`) and an
+    /// explicitly empty list (`[]`, which clears any scalar or default value).
+    static func resolvedMultiValues(value: String, multiValues: [String]?) -> [String] {
+      multiValues ?? (value.isEmpty ? [] : [value])
+    }
+
     @HTMLBuilder
     static func render(
       _ field: FieldConfig,
       value: String,
-      multiValues: [String] = [],
+      multiValues: [String]? = nil,
       isCreate: Bool = false,
       nameOverride: String? = nil
     ) -> [DOM.Node] {
@@ -423,7 +430,7 @@ public enum AdminSlugGenerator {
         )
 
       case .multiSelect:
-        let effectiveSelected = !multiValues.isEmpty ? multiValues : (value.isEmpty ? [] : [value])
+        let effectiveSelected = Self.resolvedMultiValues(value: value, multiValues: multiValues)
         let selectedSet = Set(effectiveSelected)
         FieldView(id: fieldID, optional: !field.required) {
           field.label
@@ -491,7 +498,7 @@ public enum AdminSlugGenerator {
         }
 
       case .tags:
-        let effectiveTags = !multiValues.isEmpty ? multiValues : (value.isEmpty ? [] : [value])
+        let effectiveTags = Self.resolvedMultiValues(value: value, multiValues: multiValues)
         FieldView(id: fieldID, optional: !field.required, isFieldset: true) {
           field.label
         } input: {

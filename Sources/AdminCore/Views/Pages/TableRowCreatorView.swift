@@ -67,7 +67,7 @@
                 AdminFieldRenderer.render(
                   field,
                   value: data.values[field.name] ?? field.defaultValue ?? "",
-                  multiValues: data.multiValues[field.name] ?? [],
+                  multiValues: data.multiValues[field.name],
                   isCreate: true
                 )
               }
